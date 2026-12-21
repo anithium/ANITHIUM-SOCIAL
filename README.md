@@ -47,15 +47,14 @@ docker compose exec api alembic upgrade head
 - `POST /api/v1/workspaces` — create a workspace for the authenticated user
 - `GET /api/v1/workspaces/{workspace_id}` — retrieve a workspace the user belongs to
 - `PATCH /api/v1/workspaces/{workspace_id}` — rename a workspace (owner only)
-- `GET /api/v1/workspaces/{workspace_id}` — retrieve a workspace the user belongs to
-- `PATCH /api/v1/workspaces/{workspace_id}` — rename a workspace (owner only)
 
 Browser clients use the HttpOnly session cookie automatically; the access token is not returned in JSON. Protected requests require the configured frontend Origin when authenticated by cookie.
-Passwords are hashed with Argon2. Browser sessions use an HttpOnly, SameSite=Lax cookie; the API also returns a bearer token for non-browser clients. Cookie-authenticated unsafe requests are checked against the configured frontend Origin. Login and registration use Redis-backed, atomic rate limits; authentication fails closed if Redis is unavailable. PostgreSQL connection pool size, overflow and timeout are configurable. For production, set `APP_ENV=production`, a unique `APP_SECRET_KEY` of at least 32 characters, `AUTH_COOKIE_SECURE=true`, the exact HTTPS `FRONTEND_URL`, and matching `API_CORS_ORIGINS`. Production configuration refuses to start with an insecure cookie or weak default secret.
+Passwords are hashed with Argon2. Browser sessions use an HttpOnly, SameSite=Lax cookie; authentication tokens are not exposed in JSON responses. Cookie-authenticated unsafe requests are checked against the configured frontend Origin. Login and registration use Redis-backed, atomic rate limits; authentication fails closed if Redis is unavailable. PostgreSQL connection pool size, overflow and timeout are configurable. For production, set `APP_ENV=production`, a unique `APP_SECRET_KEY` of at least 32 characters, `AUTH_COOKIE_SECURE=true`, the exact HTTPS `FRONTEND_URL`, and matching `API_CORS_ORIGINS`. Production configuration refuses to start with an insecure cookie or weak default secret.
 
 - Web: http://localhost:3001
 - API docs: http://localhost:8001/docs
-- Health: http://localhost:8001/health
+- Liveness: http://localhost:8001/health
+- Readiness (PostgreSQL + Redis): http://localhost:8001/ready
 
 See [Development](docs/DEVELOPMENT.md) and [Architecture](docs/ARCHITECTURE.md).
 
