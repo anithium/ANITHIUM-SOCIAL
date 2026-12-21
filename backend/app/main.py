@@ -1,17 +1,20 @@
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import text
 
 from app.api.router import api_router
 from app.core.config import settings
 from app.core.rate_limit import redis_client
+from app.db.session import engine
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     yield
     await redis_client.aclose()
+    await engine.dispose()
 
 
 app = FastAPI(
@@ -34,4 +37,20 @@ app.include_router(api_router)
 
 @app.get("/health", tags=["system"])
 async def health() -> dict[str, str]:
+    """Liveness probe: the API process is running."""
     return {"status": "healthy"}
+
+
+@app.get("/ready", tags=["system"])
+async def readiness() -> dict[str, str]:
+    """Readiness probe: required backing services can accept work."""
+    try:
+        async with engine.connect() as connection:
+            await connection.execute(text("SELECT 1"))
+        await redis_client.ping()
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="A required dependency is unavailable",
+        ) from exc
+    return {"status": "ready", "database": "ok", "redis": "ok"}
