@@ -64,22 +64,39 @@ export default function CreatePostPage() {
     setNotice("");
     try {
       const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+      let saved: Post;
       if (editingPostId) {
-        const updated = await apiRequest<Post>(`/workspaces/${workspaceId}/posts/${editingPostId}`, {
+        saved = await apiRequest<Post>(`/workspaces/${workspaceId}/posts/${editingPostId}`, {
           method: "PATCH",
           body: JSON.stringify({ caption }),
         });
-        setPosts((items) => items.map((post) => post.id === updated.id ? updated : post));
-        setNotice("Draft updated.");
+        setPosts((items) => items.map((post) => post.id === saved.id ? saved : post));
       } else {
-        const created = await apiRequest<Post>(`/workspaces/${workspaceId}/posts`, {
+        saved = await apiRequest<Post>(`/workspaces/${workspaceId}/posts`, {
           method: "POST",
           body: JSON.stringify({ caption, timezone }),
         });
-        setPosts((items) => [created, ...items]);
-        setNotice("Draft saved.");
+        setPosts((items) => [saved, ...items]);
       }
+      const current = await apiRequest<PostMedia[]>(`/workspaces/${workspaceId}/posts/${saved.id}/media`);
+      const currentIds = new Set(current.map((item) => item.media_asset_id));
+      const selectedIds = new Set(selectedMediaIds);
+      for (const attachment of current) {
+        if (!selectedIds.has(attachment.media_asset_id)) {
+          await apiRequest<void>(`/workspaces/${workspaceId}/posts/${saved.id}/media/${attachment.media_asset_id}`, { method: "DELETE" });
+        }
+      }
+      for (const assetId of selectedMediaIds) {
+        if (!currentIds.has(assetId)) {
+          await apiRequest<PostMedia>(`/workspaces/${workspaceId}/posts/${saved.id}/media`, {
+            method: "POST",
+            body: JSON.stringify({ media_asset_id: assetId }),
+          });
+        }
+      }
+      setNotice(editingPostId ? "Draft and attachments updated." : "Draft and attachments saved.");
       setCaption("");
+      setSelectedMediaIds([]);
       setEditingPostId("");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to save this draft.");
@@ -91,6 +108,10 @@ export default function CreatePostPage() {
   function editDraft(post: Post) {
     setEditingPostId(post.id);
     setCaption(post.caption);
+    setSelectedMediaIds([]);
+    void apiRequest<PostMedia[]>(`/workspaces/${workspaceId}/posts/${post.id}/media`)
+      .then((items) => setSelectedMediaIds(items.map((item) => item.media_asset_id)))
+      .catch((err: unknown) => setError(err instanceof Error ? err.message : "Unable to load post attachments."));
     setNotice("");
     setError("");
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -134,7 +155,7 @@ export default function CreatePostPage() {
             <select
               aria-label="Select workspace"
               value={workspaceId}
-              onChange={(event) => { setWorkspaceId(event.target.value); setEditingPostId(""); setCaption(""); }}
+              onChange={(event) => { setWorkspaceId(event.target.value); setEditingPostId(""); setCaption(""); setSelectedMediaIds([]); }}
               className="h-11 rounded-xl border border-slate-200 bg-white px-3 text-sm font-normal"
             >
               {workspaces.map((workspace) => <option key={workspace.id} value={workspace.id}>{workspace.name}</option>)}
