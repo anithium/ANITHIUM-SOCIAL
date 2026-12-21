@@ -8,7 +8,7 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-anithium}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-this-local-password}
     ports:
-      - "5433:5432"
+      - "5436:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -41,7 +41,7 @@ services:
       DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://anithium:change-this-local-password@postgres:5432/anithium_social}
       REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
     ports:
-      - "8000:8000"
+      - "8001:8000"
     depends_on:
       postgres:
         condition: service_healthy
@@ -74,9 +74,9 @@ services:
     container_name: anithium-social-web
     restart: unless-stopped
     environment:
-      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000}
+      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8001}
     ports:
-      - "3000:3000"
+      - "3001:3000"
     depends_on:
       - api
     volumes:
