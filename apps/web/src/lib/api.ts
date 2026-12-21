@@ -14,9 +14,7 @@ export type Workspace = {
   owner_id: string;
 };
 
-export type AuthResponse = {
-  access_token: string;
-  token_type: string;
+export type SessionResponse = {
   user: User;
 };
 
