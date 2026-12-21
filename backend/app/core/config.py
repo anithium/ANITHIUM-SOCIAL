@@ -21,6 +21,8 @@ class Settings(BaseSettings):
     frontend_url: str = "http://localhost:3001"
     api_cors_origins: str = "http://localhost:3001"
     trusted_proxy_ips: str = ""
+    media_storage_path: str = "/app/uploads"
+    media_max_file_size_bytes: int = 104857600
 
     meta_app_id: str = ""
     meta_app_secret: str = ""
@@ -49,6 +51,8 @@ class Settings(BaseSettings):
             if self.frontend_url not in self.cors_origins:
                 raise ValueError("API_CORS_ORIGINS must include the exact FRONTEND_URL")
 
+        if self.media_max_file_size_bytes < 1_048_576 or self.media_max_file_size_bytes > 524_288_000:
+            raise ValueError("MEDIA_MAX_FILE_SIZE_BYTES must be between 1 MiB and 500 MiB")
         if self.db_pool_size < 1 or self.db_pool_size > 50:
             raise ValueError("DB_POOL_SIZE must be between 1 and 50")
         if self.db_max_overflow < 0 or self.db_max_overflow > 100:
