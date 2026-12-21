@@ -32,3 +32,11 @@ def test_publishing_jobs_have_idempotency_constraint() -> None:
         getattr(constraint, "name", None) == "uq_publishing_job_idempotency"
         for constraint in constraints
     )
+
+
+def test_post_variants_are_unique_per_social_account() -> None:
+    constraints = Base.metadata.tables["post_variants"].constraints
+    assert any(
+        getattr(constraint, "name", None) == "uq_post_variant_target"
+        for constraint in constraints
+    )
