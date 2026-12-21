@@ -14,6 +14,19 @@ export type Workspace = {
   owner_id: string;
 };
 
+export type Post = {
+  id: string;
+  workspace_id: string;
+  created_by: string;
+  caption: string;
+  status: string;
+  scheduled_at: string | null;
+  timezone: string;
+  published_at: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
 export type SessionResponse = {
   user: User;
 };
