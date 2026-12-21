@@ -23,6 +23,10 @@ async def enforce_rate_limit(
     window_seconds: int,
 ) -> None:
     client_host = request.client.host if request.client else "unknown"
+    if client_host in settings.trusted_proxy_ip_list:
+        forwarded_for = request.headers.get("x-forwarded-for", "")
+        if forwarded_for:
+            client_host = forwarded_for.split(",", maxsplit=1)[0].strip() or client_host
     key = f"anithium:rate-limit:{scope}:{client_host}"
     try:
         result = await redis_client.eval(_RATE_LIMIT_SCRIPT, 1, key, window_seconds)
