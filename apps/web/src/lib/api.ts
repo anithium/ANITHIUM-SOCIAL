@@ -31,6 +31,31 @@ export type SessionResponse = {
   user: User;
 };
 
+function formatApiErrorDetail(detail: unknown): string {
+  if (typeof detail === "string" && detail.trim()) return detail;
+
+  if (Array.isArray(detail)) {
+    const messages = detail.map((item: unknown) => {
+      if (!item || typeof item !== "object") return "";
+      const issue = item as { loc?: unknown[]; msg?: unknown };
+      const location = Array.isArray(issue.loc)
+        ? issue.loc.filter((part) => part !== "body").join(".")
+        : "";
+      const message = typeof issue.msg === "string" ? issue.msg : "Invalid value";
+      return location ? `${location}: ${message}` : message;
+    }).filter(Boolean);
+    if (messages.length) return messages.join("; ");
+  }
+
+  if (detail && typeof detail === "object") {
+    const value = detail as { message?: unknown; error?: unknown };
+    if (typeof value.message === "string") return value.message;
+    if (typeof value.error === "string") return value.error;
+  }
+
+  return "The request could not be completed. Please check your input and try again.";
+}
+
 export async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   if (init.body && !headers.has("Content-Type")) {
@@ -47,7 +72,7 @@ export async function apiRequest<T>(path: string, init: RequestInit = {}): Promi
     let message = "Something went wrong. Please try again.";
     try {
       const body = await response.json();
-      message = body.detail || message;
+      message = formatApiErrorDetail(body.detail);
     } catch {
       // Keep the fallback for non-JSON server errors.
     }
