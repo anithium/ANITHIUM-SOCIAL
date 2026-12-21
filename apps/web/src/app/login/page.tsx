@@ -1,9 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { FormEvent, useState } from "react";
+import { useState } from "react";
+import type { FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import { apiRequest, AuthResponse } from "@/lib/api";
+import { apiRequest } from "@/lib/api";
+import type { AuthResponse } from "@/lib/api";
 
 export default function LoginPage() {
   const router = useRouter();
