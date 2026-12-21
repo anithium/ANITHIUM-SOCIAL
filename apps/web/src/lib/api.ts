@@ -67,17 +67,44 @@ function formatApiErrorDetail(detail: unknown): string {
   return "The request could not be completed. Please check your input and try again.";
 }
 
+let refreshInFlight: Promise<boolean> | null = null;
+
+async function refreshSession(): Promise<boolean> {
+  if (!refreshInFlight) {
+    refreshInFlight = fetch(API_URL + "/api/v1/auth/refresh", {
+      method: "POST",
+      credentials: "include",
+    }).then((response) => response.ok).catch(() => false).finally(() => {
+      refreshInFlight = null;
+    });
+  }
+  return refreshInFlight;
+}
+
 export async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   if (init.body && !(init.body instanceof FormData) && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
 
-  const response = await fetch(`${API_URL}/api/v1${path}`, {
+  let response = await fetch(`${API_URL}/api/v1${path}`, {
     ...init,
     credentials: "include",
     headers,
   });
+
+  const canRefresh = response.status === 401
+    && path !== "/auth/login"
+    && path !== "/auth/register"
+    && path !== "/auth/refresh";
+
+  if (canRefresh && await refreshSession()) {
+    response = await fetch(`${API_URL}/api/v1${path}`, {
+      ...init,
+      credentials: "include",
+      headers,
+    });
+  }
 
   if (!response.ok) {
     let message = "Something went wrong. Please try again.";
