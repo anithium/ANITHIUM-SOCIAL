@@ -11,6 +11,8 @@ class Settings(BaseSettings):
     app_secret_key: str = "development-only-change-me"
     app_encryption_key: str = ""
     access_token_expire_minutes: int = 30
+    refresh_token_expire_days: int = 30
+    refresh_cookie_name: str = "anithium_refresh"
     auth_cookie_name: str = "anithium_access"
     auth_cookie_secure: bool = False
     database_url: str = "postgresql+asyncpg://anithium:change-this-local-password@localhost:5436/anithium_social"
@@ -59,6 +61,8 @@ class Settings(BaseSettings):
             raise ValueError("DB_MAX_OVERFLOW must be between 0 and 100")
         if self.db_pool_timeout_seconds < 1 or self.db_pool_timeout_seconds > 120:
             raise ValueError("DB_POOL_TIMEOUT_SECONDS must be between 1 and 120")
+        if self.refresh_token_expire_days < 1 or self.refresh_token_expire_days > 90:
+            raise ValueError("REFRESH_TOKEN_EXPIRE_DAYS must be between 1 and 90")
         if self.access_token_expire_minutes < 5 or self.access_token_expire_minutes > 1440:
             raise ValueError("ACCESS_TOKEN_EXPIRE_MINUTES must be between 5 and 1440")
         return self
