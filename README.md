@@ -22,11 +22,13 @@ A free-first, self-hostable social media management platform. It starts as a per
 - Liveness and dependency-aware readiness probes
 - GitHub Actions CI for backend tests and frontend type-check, lint and build
 - Social account, post, platform variant and publishing job tables
+- Instagram Login OAuth foundation with signed state validation, token exchange, encrypted token storage and workspace-scoped account discovery
+- Social account connection settings page and workspace-scoped account listing API
 - Async SQLAlchemy session management
 - Initial Alembic schema migration
 - ARQ worker with a registered baseline task
 
-Instagram publishing is not active until Meta developer credentials, permissions, and an eligible professional account are configured and verified.
+Instagram publishing is not active until Meta developer credentials, redirect URI, permissions, App Review requirements, and an eligible professional account are configured and verified. Configure `META_APP_ID`, `META_APP_SECRET`, `META_REDIRECT_URI`, and a valid `APP_ENCRYPTION_KEY` in `.env`. Register the exact redirect URI in the Instagram product OAuth settings in the Meta Developer dashboard. The current OAuth implementation uses Instagram Login and does not require a Facebook Page.
 
 ## Quick start
 
@@ -46,6 +48,9 @@ docker compose exec api alembic upgrade head
 - `POST /api/v1/auth/register` — create an account and its first owner workspace (limited to 5 attempts per IP per hour)
 - `POST /api/v1/auth/login` — create an HttpOnly browser session cookie (limited to 10 attempts per IP per 15 minutes)
 - `GET /api/v1/auth/me` — return the authenticated user
+- `GET /api/v1/integrations/instagram/connect?workspace_id=...` — begin Instagram Login OAuth for a workspace
+- `GET /api/v1/integrations/instagram/callback` — validate OAuth state, exchange tokens, encrypt and save the Instagram account
+- `GET /api/v1/workspaces/{workspace_id}/social-accounts` — list connected accounts without exposing credentials
 - `GET /api/v1/workspaces` — list only workspaces the user belongs to
 - `POST /api/v1/workspaces` — create a workspace for the authenticated user
 - `GET /api/v1/workspaces/{workspace_id}` — retrieve a workspace the user belongs to
