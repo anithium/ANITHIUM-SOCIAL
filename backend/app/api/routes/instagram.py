@@ -64,18 +64,9 @@ async def instagram_callback(
     code: str | None = None,
     state: str | None = None,
     error: str | None = None,
-    error_description: str | None = None,
-    user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
-) -> dict[str, object]:
+) -> RedirectResponse:
     cookie_state = request.cookies.get(_STATE_COOKIE)
-    response.delete_cookie(
-        key=_STATE_COOKIE,
-        path="/api/v1/integrations/instagram",
-        httponly=True,
-        secure=settings.auth_cookie_secure,
-        samesite="lax",
-    )
     if error:
         raise HTTPException(status_code=400, detail="Instagram authorization was not completed.")
     if not code or not state or not cookie_state or state != cookie_state:
@@ -86,8 +77,9 @@ async def instagram_callback(
         state_user_id = UUID(state_data["user_id"])
     except (BadSignature, SignatureExpired, KeyError, ValueError, TypeError):
         raise HTTPException(status_code=400, detail="Instagram authorization state is invalid or expired.") from None
-    if state_user_id != user.id:
-        raise HTTPException(status_code=403, detail="Instagram authorization belongs to another user.")
+    user = await db.get(User, state_user_id)
+    if user is None or not user.is_active:
+        raise HTTPException(status_code=403, detail="The account that started Instagram authorization is unavailable.")
     await require_workspace_member(workspace_id, user, db)
     if not settings.meta_app_id or not settings.meta_app_secret or not settings.app_encryption_key:
         raise HTTPException(status_code=503, detail="Instagram integration is not fully configured.")
