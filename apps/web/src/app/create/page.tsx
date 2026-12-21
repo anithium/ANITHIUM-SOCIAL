@@ -4,12 +4,14 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { apiRequest } from "@/lib/api";
-import type { Post, Workspace } from "@/lib/api";
+import type { MediaAsset, Post, PostMedia, Workspace } from "@/lib/api";
 
 export default function CreatePostPage() {
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [workspaceId, setWorkspaceId] = useState("");
   const [posts, setPosts] = useState<Post[]>([]);
+  const [media, setMedia] = useState<MediaAsset[]>([]);
+  const [selectedMediaIds, setSelectedMediaIds] = useState<string[]>([]);
   const [caption, setCaption] = useState("");
   const [editingPostId, setEditingPostId] = useState("");
   const [loading, setLoading] = useState(true);
@@ -41,11 +43,16 @@ export default function CreatePostPage() {
       return;
     }
     let active = true;
-    apiRequest<Post[]>(`/workspaces/${workspaceId}/posts?limit=50`)
-      .then((items) => { if (active) setPosts(items); })
-      .catch((err: unknown) => {
-        if (active) setError(err instanceof Error ? err.message : "Unable to load drafts.");
-      });
+    Promise.all([
+      apiRequest<Post[]>(`/workspaces/${workspaceId}/posts?limit=50`),
+      apiRequest<MediaAsset[]>(`/workspaces/${workspaceId}/media?limit=100`),
+    ]).then(([items, assets]) => {
+      if (!active) return;
+      setPosts(items);
+      setMedia(assets);
+    }).catch((err: unknown) => {
+      if (active) setError(err instanceof Error ? err.message : "Unable to load drafts and media.");
+    });
     return () => { active = false; };
   }, [workspaceId]);
 
@@ -155,6 +162,27 @@ export default function CreatePostPage() {
                 placeholder="What would you like to share with your audience?"
                 className="mt-3 min-h-64 w-full resize-y rounded-xl border border-slate-200 bg-white p-4 text-sm leading-7 outline-none transition focus:border-violet-400 focus:ring-4 focus:ring-violet-100"
               />
+              <section className="mt-5 rounded-xl border border-slate-200 p-4">
+                <div className="flex items-center justify-between gap-3">
+                  <div><h3 className="text-sm font-semibold text-slate-700">Media attachments</h3><p className="mt-1 text-xs text-slate-400">Select files from this workspace media library.</p></div>
+                  <Link href="/media" className="text-xs font-semibold text-violet-600 hover:text-violet-800">Open library</Link>
+                </div>
+                {media.length === 0 ? (
+                  <p className="mt-3 rounded-lg bg-slate-50 p-3 text-xs text-slate-500">No media files yet. Upload images or videos in the media library first.</p>
+                ) : (
+                  <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                    {media.map((asset) => {
+                      const selected = selectedMediaIds.includes(asset.id);
+                      return <label key={asset.id} className={`flex cursor-pointer items-center gap-3 rounded-lg border p-3 transition ${selected ? "border-violet-400 bg-violet-50" : "border-slate-100 hover:border-slate-300"}`}>
+                        <input type="checkbox" checked={selected} onChange={(event) => setSelectedMediaIds((ids) => event.target.checked ? [...ids, asset.id] : ids.filter((id) => id !== asset.id))} />
+                        <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-white text-violet-600">{asset.content_type.startsWith("video/") ? "▶" : "▧"}</span>
+                        <span className="min-w-0"><span className="block truncate text-xs font-semibold text-slate-700">{asset.original_filename}</span><span className="mt-1 block text-[10px] text-slate-400">{(asset.size_bytes / (1024 * 1024)).toFixed(1)} MB</span></span>
+                      </label>;
+                    })}
+                  </div>
+                )}
+                <p className="mt-3 text-xs text-slate-400">{selectedMediaIds.length} file{selectedMediaIds.length === 1 ? "" : "s"} selected</p>
+              </section>
               <div className="mt-2 flex items-center justify-between text-xs text-slate-400">
                 <span>Up to 20,000 characters</span>
                 <span>{caption.length.toLocaleString()} / 20,000</span>
@@ -167,7 +195,7 @@ export default function CreatePostPage() {
               </div>
             </form>
             <p className="mt-6 rounded-xl bg-violet-50 p-4 text-xs leading-5 text-violet-800">
-              Publishing and media attachments will be added in the next stages. Saving here creates a private draft inside the selected workspace.
+              Drafts now support workspace media attachments. Publishing and platform-specific variants will be added in the next stages.
             </p>
           </section>
 
