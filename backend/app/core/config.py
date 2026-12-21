@@ -8,14 +8,14 @@ class Settings(BaseSettings):
     app_env: str = "development"
     app_secret_key: str = "development-only-change-me"
     app_encryption_key: str = ""
-    database_url: str = "postgresql+asyncpg://anithium:change-this-local-password@localhost:5433/anithium_social"
+    database_url: str = "postgresql+asyncpg://anithium:change-this-local-password@localhost:5436/anithium_social"
     redis_url: str = "redis://localhost:6380/0"
-    frontend_url: str = "http://localhost:3000"
-    api_cors_origins: str = "http://localhost:3000"
+    frontend_url: str = "http://localhost:3001"
+    api_cors_origins: str = "http://localhost:3001"
 
     meta_app_id: str = ""
     meta_app_secret: str = ""
-    meta_redirect_uri: str = "http://localhost:8000/api/v1/integrations/instagram/callback"
+    meta_redirect_uri: str = "http://localhost:8001/api/v1/integrations/instagram/callback"
     instagram_graph_api_version: str = ""
 
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
