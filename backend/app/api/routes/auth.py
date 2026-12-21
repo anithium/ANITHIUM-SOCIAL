@@ -10,12 +10,12 @@ from app.core.config import settings
 from app.core.security import create_access_token, hash_password, verify_password
 from app.db.models import User, Workspace, WorkspaceMember
 from app.db.session import get_db
-from app.schemas.auth import AuthResponse, LoginRequest, RegisterRequest, UserResponse
+from app.schemas.auth import LoginRequest, RegisterRequest, SessionResponse, UserResponse
 
 router = APIRouter(prefix="/auth", tags=["authentication"])
 
 
-def attach_auth_cookie(response: Response, user: User) -> str:
+def attach_auth_cookie(response: Response, user: User) -> None:
     token = create_access_token(user.id)
     response.set_cookie(
         key=settings.auth_cookie_name,
@@ -26,15 +26,14 @@ def attach_auth_cookie(response: Response, user: User) -> str:
         samesite="lax",
         path="/api/v1",
     )
-    return token
 
 
-@router.post("/register", response_model=AuthResponse, status_code=status.HTTP_201_CREATED)
+@router.post("/register", response_model=SessionResponse, status_code=status.HTTP_201_CREATED)
 async def register(
     payload: RegisterRequest,
     response: Response,
     db: AsyncSession = Depends(get_db),
-) -> AuthResponse:
+) -> SessionResponse:
     email = str(payload.email).strip().lower()
     existing = await db.execute(select(User.id).where(User.email == email))
     if existing.scalar_one_or_none() is not None:
@@ -42,18 +41,17 @@ async def register(
 
     user = User(
         email=email,
-        full_name=payload.full_name.strip() if payload.full_name else None,
+        full_name=payload.full_name,
         password_hash=hash_password(payload.password),
     )
     workspace = Workspace(
-        name=payload.workspace_name.strip(),
+        name=payload.workspace_name,
         slug=f"workspace-{uuid4().hex[:12]}",
         owner_id=user.id,
     )
     try:
         db.add(user)
         await db.flush()
-        workspace.owner_id = user.id
         db.add(workspace)
         await db.flush()
         db.add(WorkspaceMember(workspace_id=workspace.id, user_id=user.id, role="owner"))
@@ -63,16 +61,16 @@ async def register(
         await db.rollback()
         raise HTTPException(status_code=409, detail="An account with this email already exists") from None
 
-    token = attach_auth_cookie(response, user)
-    return AuthResponse(access_token=token, user=UserResponse.model_validate(user))
+    attach_auth_cookie(response, user)
+    return SessionResponse(user=UserResponse.model_validate(user))
 
 
-@router.post("/login", response_model=AuthResponse)
+@router.post("/login", response_model=SessionResponse)
 async def login(
     payload: LoginRequest,
     response: Response,
     db: AsyncSession = Depends(get_db),
-) -> AuthResponse:
+) -> SessionResponse:
     email = str(payload.email).strip().lower()
     result = await db.execute(select(User).where(User.email == email))
     user = result.scalar_one_or_none()
@@ -90,8 +88,8 @@ async def login(
     if not user.is_active:
         raise HTTPException(status_code=403, detail="User account is disabled")
 
-    token = attach_auth_cookie(response, user)
-    return AuthResponse(access_token=token, user=UserResponse.model_validate(user))
+    attach_auth_cookie(response, user)
+    return SessionResponse(user=UserResponse.model_validate(user))
 
 
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
