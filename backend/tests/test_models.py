@@ -11,6 +11,7 @@ def test_core_tables_are_registered() -> None:
         "posts",
         "post_variants",
         "publishing_jobs",
+        "media_assets",
     }
     assert expected.issubset(set(Base.metadata.tables))
 
