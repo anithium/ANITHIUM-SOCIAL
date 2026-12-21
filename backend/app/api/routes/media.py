@@ -185,9 +185,11 @@ async def get_media_content(
     return FileResponse(
         path=path,
         media_type=asset.content_type,
-        filename=asset.storage_key,
-        content_disposition_type="inline",
-        headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "private, no-store"},
+        headers={
+            "Content-Disposition": "inline; filename=" + asset.storage_key,
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "private, no-store",
+        },
     )
 
 
