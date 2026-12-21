@@ -27,6 +27,17 @@ export type Post = {
   updated_at: string;
 };
 
+export type MediaAsset = {
+  id: string;
+  workspace_id: string;
+  original_filename: string;
+  content_type: string;
+  size_bytes: number;
+  sha256: string;
+  created_at: string;
+  content_url: string;
+};
+
 export type SessionResponse = {
   user: User;
 };
@@ -58,7 +69,7 @@ function formatApiErrorDetail(detail: unknown): string {
 
 export async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
-  if (init.body && !headers.has("Content-Type")) {
+  if (init.body && !(init.body instanceof FormData) && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
 
