@@ -13,11 +13,14 @@ A free-first, self-hostable social media management platform. It starts as a per
 
 ## Current foundation
 
-- Argon2 password hashing and JWT bearer authentication
+- Argon2 password hashing and HttpOnly JWT browser sessions
 - Email/password registration and login endpoints
 - Automatic owner workspace creation during registration
-- Protected current-user and workspace listing/creation endpoints
+- Protected current-user and workspace listing, creation, retrieval and owner-only rename endpoints
 - Workspace-scoped data model for users, workspaces and memberships
+- Redis-backed login and registration rate limits
+- Liveness and dependency-aware readiness probes
+- GitHub Actions CI for backend tests and frontend type-check, lint and build
 - Social account, post, platform variant and publishing job tables
 - Async SQLAlchemy session management
 - Initial Alembic schema migration
@@ -49,7 +52,9 @@ docker compose exec api alembic upgrade head
 - `PATCH /api/v1/workspaces/{workspace_id}` — rename a workspace (owner only)
 
 Browser clients use the HttpOnly session cookie automatically; the access token is not returned in JSON. Protected requests require the configured frontend Origin when authenticated by cookie.
-Passwords are hashed with Argon2. Browser sessions use an HttpOnly, SameSite=Lax cookie; authentication tokens are not exposed in JSON responses. Cookie-authenticated unsafe requests are checked against the configured frontend Origin. Login and registration use Redis-backed, atomic rate limits; authentication fails closed if Redis is unavailable. PostgreSQL connection pool size, overflow and timeout are configurable. For production, set `APP_ENV=production`, a unique `APP_SECRET_KEY` of at least 32 characters, `AUTH_COOKIE_SECURE=true`, the exact HTTPS `FRONTEND_URL`, and matching `API_CORS_ORIGINS`. Production configuration refuses to start with an insecure cookie or weak default secret.
+Passwords require at least 12 characters and are hashed with Argon2. Browser sessions use an HttpOnly, SameSite=Lax cookie; authentication tokens are not exposed in JSON responses. Cookie-authenticated requests validate the configured frontend Origin. Login and registration use Redis-backed atomic rate limits; authentication fails closed if Redis is unavailable. PostgreSQL pool size, overflow and timeout are configurable. Production also requires a valid Fernet encryption key for future social OAuth tokens. Generate one with:
+`python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`
+Set `APP_ENV=production`, a unique `APP_SECRET_KEY` of at least 32 characters, `AUTH_COOKIE_SECURE=true`, the exact HTTPS `FRONTEND_URL`, matching `API_CORS_ORIGINS`, a unique database password and `APP_ENCRYPTION_KEY`. Production configuration rejects insecure or incomplete settings.
 
 - Web: http://localhost:3001
 - API docs: http://localhost:8001/docs
