@@ -20,7 +20,6 @@ export default function Home() {
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [loading, setLoading] = useState(true);
   const [loggingOut, setLoggingOut] = useState(false);
-  const [error, setError] = useState("");
 
   useEffect(() => {
     let active = true;
@@ -85,7 +84,6 @@ export default function Home() {
         <div><p className="text-sm text-[var(--muted)]">Workspace overview</p><h1 className="mt-1 text-2xl font-semibold tracking-tight md:text-3xl">Good to see you, {(user.full_name || "there").split(" ")[0]}.</h1><p className="mt-2 text-sm text-[var(--muted)]">Here’s what’s happening with your social content.</p></div>
         <span className="status-pill">● Setup in progress</span>
       </header>
-      {error && <p className="form-error mt-5">{error}</p>}
       <div className="mt-8 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <MetricCard label="Published posts" value="0" hint="No posts published yet" />
         <MetricCard label="Scheduled" value="0" hint="Your upcoming content" />
