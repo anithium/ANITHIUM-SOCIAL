@@ -1,10 +1,11 @@
 from uuid import UUID
 
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.core.security import decode_access_token
 from app.db.models import User, WorkspaceMember
 from app.db.session import get_db
@@ -13,10 +14,20 @@ bearer_scheme = HTTPBearer(auto_error=False)
 
 
 async def get_current_user(
+    request: Request,
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
     db: AsyncSession = Depends(get_db),
 ) -> User:
-    user_id = decode_access_token(credentials.credentials) if credentials else None
+    bearer_token = credentials.credentials if credentials else None
+    cookie_token = request.cookies.get(settings.auth_cookie_name)
+
+    # Cookie-authenticated browser requests must originate from our configured UI.
+    if not bearer_token and cookie_token:
+        if request.headers.get("origin") != settings.frontend_url:
+            raise HTTPException(status_code=403, detail="Untrusted request origin")
+
+    token = bearer_token or cookie_token
+    user_id = decode_access_token(token) if token else None
     if user_id is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
