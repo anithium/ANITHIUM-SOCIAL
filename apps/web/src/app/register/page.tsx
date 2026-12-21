@@ -55,7 +55,7 @@ export default function RegisterPage() {
           <label>Full name<input autoComplete="name" value={fullName} onChange={(e) => setFullName(e.target.value)} placeholder="Your name" /></label>
           <label>Workspace name<input required minLength={2} maxLength={120} value={workspaceName} onChange={(e) => setWorkspaceName(e.target.value)} placeholder="My Workspace" /></label>
           <label>Email address<input type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" /></label>
-          <label>Password<input type="password" autoComplete="new-password" required minLength={8} maxLength={128} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="At least 8 characters" /></label>
+          <label>Password<input type="password" autoComplete="new-password" required minLength={12} maxLength={128} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="At least 12 characters" /></label>
           {error && <p className="form-error" role="alert">{error}</p>}
           <button className="primary-button" disabled={loading}>{loading ? "Creating workspace…" : "Create account"}</button>
         </form>
