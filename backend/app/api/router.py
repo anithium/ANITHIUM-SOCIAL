@@ -1,6 +1,6 @@
 from fastapi import APIRouter
 
-from app.api.routes import auth, media, posts, social_accounts, workspaces
+from app.api.routes import auth, instagram, media, posts, social_accounts, workspaces
 
 api_router = APIRouter(prefix="/api/v1")
 
@@ -9,6 +9,7 @@ api_router.include_router(workspaces.router)
 api_router.include_router(posts.router)
 api_router.include_router(media.router)
 api_router.include_router(social_accounts.router)
+api_router.include_router(instagram.router)
 
 
 @api_router.get("/status", tags=["system"])
