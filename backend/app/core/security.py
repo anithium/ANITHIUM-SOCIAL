@@ -1,3 +1,5 @@
+import hashlib
+import secrets
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
@@ -42,3 +44,12 @@ def decode_access_token(token: str) -> UUID | None:
         return UUID(payload["sub"])
     except (jwt.InvalidTokenError, ValueError, TypeError):
         return None
+
+
+
+def create_refresh_token() -> str:
+    return secrets.token_urlsafe(48)
+
+
+def hash_refresh_token(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
