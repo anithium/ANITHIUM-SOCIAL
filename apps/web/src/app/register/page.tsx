@@ -5,7 +5,7 @@ import { useState } from "react";
 import type { FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { apiRequest } from "@/lib/api";
-import type { AuthResponse } from "@/lib/api";
+import type { SessionResponse } from "@/lib/api";
 
 export default function RegisterPage() {
   const router = useRouter();
@@ -21,7 +21,7 @@ export default function RegisterPage() {
     setError("");
     setLoading(true);
     try {
-      await apiRequest<AuthResponse>("/auth/register", {
+      await apiRequest<SessionResponse>("/auth/register", {
         method: "POST",
         body: JSON.stringify({
           full_name: fullName,
