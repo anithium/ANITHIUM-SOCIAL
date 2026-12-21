@@ -48,6 +48,8 @@ export default function Home() {
     setLoggingOut(true);
     try {
       await apiRequest<void>("/auth/logout", { method: "POST" });
+    } catch {
+      // Redirect even if the server session has already expired.
     } finally {
       router.replace("/login");
       router.refresh();
