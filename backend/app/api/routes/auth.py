@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user
 from app.core.config import settings
+from app.core.rate_limit import limit_login_attempts, limit_registration_attempts
 from app.core.security import create_access_token, hash_password, verify_password
 from app.db.models import User, Workspace, WorkspaceMember
 from app.db.session import get_db
@@ -28,7 +29,12 @@ def attach_auth_cookie(response: Response, user: User) -> None:
     )
 
 
-@router.post("/register", response_model=SessionResponse, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/register",
+    response_model=SessionResponse,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(limit_registration_attempts)],
+)
 async def register(
     payload: RegisterRequest,
     response: Response,
@@ -65,7 +71,11 @@ async def register(
     return SessionResponse(user=UserResponse.model_validate(user))
 
 
-@router.post("/login", response_model=SessionResponse)
+@router.post(
+    "/login",
+    response_model=SessionResponse,
+    dependencies=[Depends(limit_login_attempts)],
+)
 async def login(
     payload: LoginRequest,
     response: Response,
