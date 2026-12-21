@@ -32,3 +32,16 @@ def test_refresh_tokens_are_random_and_stored_as_hashes() -> None:
     assert len(hash_refresh_token(first)) == 64
     assert hash_refresh_token(first) != first
     assert hash_refresh_token(first) == hash_refresh_token(first)
+
+def test_provider_token_encryption_round_trip(monkeypatch) -> None:
+    from cryptography.fernet import Fernet
+
+    from app.core import security
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "app_encryption_key", Fernet.generate_key().decode())
+    token = "provider-access-token-never-store-in-plain-text"
+    encrypted = security.encrypt_secret(token)
+
+    assert encrypted != token
+    assert security.decrypt_secret(encrypted) == token
