@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { apiRequest } from "@/lib/api";
 import type { User, Workspace } from "@/lib/api";
 
@@ -98,9 +99,11 @@ export default function Home() {
       <p className="section-label">WORKSPACE</p>
       <label className="workspace-switcher"><span className="workspace-avatar">{activeWorkspace?.name?.slice(0, 1).toUpperCase() || "W"}</span><select aria-label="Active workspace" value={activeWorkspace?.id || ""} onChange={(event) => setActiveWorkspaceId(event.target.value)} className="min-w-0 flex-1 truncate bg-transparent text-sm outline-none"><option value="" disabled>Select workspace</option>{workspaces.map((workspace) => <option key={workspace.id} value={workspace.id}>{workspace.name}</option>)}</select></label>
       <p className="section-label mt-8">PUBLISHING</p>
-      <nav className="grid gap-1">{navigation.map((item, index) =>
+      <nav className="grid gap-1">{navigation.map((item, index) => item === "Create post" ? (
+        <Link key={item} href="/create" className="nav-item"><span className="nav-dot">＋</span>{item}</Link>
+      ) : (
         <div key={item} className={`nav-item ${index === 0 ? "nav-item-active" : ""}`}><span className="nav-dot">{["◫", "▦", "＋", "↗", "▤", "▧"][index]}</span>{item}{index === 0 && <span className="ml-auto size-1.5 rounded-full bg-violet-600" />}</div>
-      )}</nav>
+      ))}</nav>
       <p className="section-label mt-8">CHANNELS</p>
       <div className="space-y-4 px-3 text-sm"><p className="flex items-center gap-2"><span className="size-2 rounded-full bg-fuchsia-500" /> Instagram <span className="ml-auto text-xs text-amber-600">Connect</span></p><p className="text-slate-400">Facebook <span className="float-right text-xs">Soon</span></p><p className="text-slate-400">LinkedIn <span className="float-right text-xs">Soon</span></p><p className="text-slate-400">X <span className="float-right text-xs">Soon</span></p></div>
       <div className="sidebar-bottom"><div className="user-avatar">{(user.full_name || user.email).slice(0, 1).toUpperCase()}</div><div className="min-w-0 flex-1"><p className="truncate text-sm font-medium">{user.full_name || "Account"}</p><p className="truncate text-xs text-[var(--muted)]">{user.email}</p></div><button className="icon-button" onClick={handleLogout} disabled={loggingOut} aria-label="Sign out" title="Sign out">↗</button></div>
