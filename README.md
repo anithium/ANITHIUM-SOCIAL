@@ -67,6 +67,14 @@ python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().d
 
 Set `APP_ENV=production`, a unique `APP_SECRET_KEY` of at least 32 characters, `AUTH_COOKIE_SECURE=true`, the exact HTTPS `FRONTEND_URL`, matching `API_CORS_ORIGINS`, a unique database password and `APP_ENCRYPTION_KEY`. Production configuration rejects insecure or incomplete settings.
 
+For local Instagram OAuth testing, also generate a Fernet key and put it in your local `.env` as `APP_ENCRYPTION_KEY` (do not commit `.env`):
+
+```bash
+python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+```
+
+Copy the generated value into `.env`. In the Meta Developer dashboard, configure the Instagram Login product and register the exact value of `META_REDIRECT_URI` as the OAuth redirect URI. The current flow requests `instagram_business_basic` and `instagram_business_content_publish`; Meta may require App Review/Advanced Access before accounts outside the app roles can authorize.
+
 - Web: http://localhost:3001
 - API docs: http://localhost:8001/docs
 - Liveness: http://localhost:8001/health
