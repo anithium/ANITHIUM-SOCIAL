@@ -60,6 +60,7 @@ services:
         max-file: "3"
     volumes:
       - ./backend:/app
+      - media_data:/app/uploads
 
   worker:
     build:
@@ -78,6 +79,7 @@ services:
         condition: service_healthy
     volumes:
       - ./backend:/app
+      - media_data:/app/uploads
 
   web:
     build:
@@ -109,5 +111,6 @@ services:
 volumes:
   postgres_data:
   redis_data:
+  media_data:
   web_node_modules:
   web_next:
