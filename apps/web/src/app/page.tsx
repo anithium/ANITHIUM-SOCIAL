@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import type { FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { apiRequest } from "@/lib/api";
 import type { User, Workspace } from "@/lib/api";
@@ -69,7 +70,7 @@ export default function Home() {
 
   const activeWorkspace = workspaces.find((workspace) => workspace.id === activeWorkspaceId) || workspaces[0];
 
-  async function handleCreateWorkspace(event: React.FormEvent<HTMLFormElement>) {
+  async function handleCreateWorkspace(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setWorkspaceError("");
     setWorkspaceSaving(true);
@@ -129,6 +130,18 @@ export default function Home() {
               {state === "complete" && <span className="ml-auto text-xs font-medium text-emerald-600">Done</span>}
             </div>)}
           </div>
+        </div>
+        <div className="panel-card p-6">
+          <h2 className="font-semibold">Workspaces</h2>
+          <p className="mt-1 text-sm text-[var(--muted)]">Keep separate brands and teams in their own workspaces.</p>
+          <form onSubmit={handleCreateWorkspace} className="mt-5 grid gap-3">
+            <label className="grid gap-2 text-xs font-semibold text-slate-600">Create a workspace
+              <input className="h-10 rounded-lg border border-slate-200 px-3 text-sm font-normal outline-none focus:border-violet-400" required minLength={2} maxLength={120} value={newWorkspaceName} onChange={(event) => setNewWorkspaceName(event.target.value)} placeholder="e.g. Anithium Studio" />
+            </label>
+            {workspaceError && <p className="form-error" role="alert">{workspaceError}</p>}
+            <button className="primary-button" disabled={workspaceSaving || newWorkspaceName.trim().length < 2}>{workspaceSaving ? "Creating…" : "Create workspace"}</button>
+          </form>
+          <p className="mt-3 text-xs text-[var(--muted)]">{workspaces.length} workspace{workspaces.length === 1 ? "" : "s"} available.</p>
         </div>
         <div className="panel-card p-6">
           <h2 className="font-semibold">Channel connections</h2><p className="mt-1 text-sm text-[var(--muted)]">Manage the social accounts linked to this workspace.</p>
