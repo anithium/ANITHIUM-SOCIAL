@@ -52,8 +52,14 @@ docker compose exec api alembic upgrade head
 - `PATCH /api/v1/workspaces/{workspace_id}` — rename a workspace (owner only)
 
 Browser clients use the HttpOnly session cookie automatically; the access token is not returned in JSON. Protected requests require the configured frontend Origin when authenticated by cookie.
-Passwords require at least 12 characters and are hashed with Argon2. Browser sessions use an HttpOnly, SameSite=Lax cookie; authentication tokens are not exposed in JSON responses. Cookie-authenticated requests validate the configured frontend Origin. Login and registration use Redis-backed atomic rate limits; authentication fails closed if Redis is unavailable. PostgreSQL pool size, overflow and timeout are configurable. Production also requires a valid Fernet encryption key for future social OAuth tokens. Generate one with:
-`python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`
+Passwords require at least 12 characters and are hashed with Argon2. Browser sessions use an HttpOnly, SameSite=Lax cookie; authentication tokens are not exposed in JSON responses. Cookie-authenticated requests validate the configured frontend Origin. Login and registration use Redis-backed atomic rate limits; authentication fails closed if Redis is unavailable. PostgreSQL pool size, overflow and timeout are configurable. Rate limiting uses the direct client IP; when deployed behind a reverse proxy, configure only its exact source IPs in `TRUSTED_PROXY_IPS` before trusting forwarded client addresses.
+
+Production requires a valid Fernet encryption key for future social OAuth tokens. Generate one with:
+
+```bash
+python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+```
+
 Set `APP_ENV=production`, a unique `APP_SECRET_KEY` of at least 32 characters, `AUTH_COOKIE_SECURE=true`, the exact HTTPS `FRONTEND_URL`, matching `API_CORS_ORIGINS`, a unique database password and `APP_ENCRYPTION_KEY`. Production configuration rejects insecure or incomplete settings.
 
 - Web: http://localhost:3001
