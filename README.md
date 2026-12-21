@@ -13,6 +13,11 @@ A free-first, self-hostable social media management platform. It starts as a per
 
 ## Current foundation
 
+- Argon2 password hashing and JWT bearer authentication
+- Email/password registration and login endpoints
+- Automatic owner workspace creation during registration
+- Protected current-user and workspace listing/creation endpoints
+
 - Workspace-scoped data model for users, workspaces and memberships
 - Social account, post, platform variant and publishing job tables
 - Async SQLAlchemy session management
@@ -29,6 +34,22 @@ docker compose up --build -d
 ```
 
 Apply database migrations:
+
+```bash
+docker compose exec api alembic upgrade head
+```
+
+### Authentication API
+
+- `POST /api/v1/auth/register` — create an account and its first owner workspace
+- `POST /api/v1/auth/login` — obtain a short-lived bearer access token
+- `GET /api/v1/auth/me` — return the authenticated user
+- `GET /api/v1/workspaces` — list only workspaces the user belongs to
+- `POST /api/v1/workspaces` — create a workspace for the authenticated user
+
+Send the token on protected requests as `Authorization: Bearer <access_token>`.
+Passwords are hashed with Argon2. Configure a strong, private `APP_SECRET_KEY` before any non-local deployment.
+
 
 ```bash
 docker compose exec api alembic upgrade head
