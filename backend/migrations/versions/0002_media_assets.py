@@ -10,6 +10,11 @@ depends_on = None
 
 
 def upgrade() -> None:
+    bind = op.get_bind()
+    # The legacy initial migration creates current metadata dynamically on fresh databases.
+    # Existing databases that already ran it still need this additive table migration.
+    if sa.inspect(bind).has_table("media_assets"):
+        return
     op.create_table(
         "media_assets",
         sa.Column("id", sa.Uuid(), nullable=False),
