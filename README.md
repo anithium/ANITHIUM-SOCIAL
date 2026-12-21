@@ -17,7 +17,6 @@ A free-first, self-hostable social media management platform. It starts as a per
 - Email/password registration and login endpoints
 - Automatic owner workspace creation during registration
 - Protected current-user and workspace listing/creation endpoints
-
 - Workspace-scoped data model for users, workspaces and memberships
 - Social account, post, platform variant and publishing job tables
 - Async SQLAlchemy session management
@@ -49,11 +48,6 @@ docker compose exec api alembic upgrade head
 
 Send the token on protected requests as `Authorization: Bearer <access_token>`.
 Passwords are hashed with Argon2. Configure a strong, private `APP_SECRET_KEY` before any non-local deployment.
-
-
-```bash
-docker compose exec api alembic upgrade head
-```
 
 - Web: http://localhost:3001
 - API docs: http://localhost:8001/docs
