@@ -1,5 +1,6 @@
 from functools import lru_cache
 
+from cryptography.fernet import Fernet
 from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -28,12 +29,25 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
     @model_validator(mode="after")
-    def validate_production_security(self) -> "Settings":
+    def validate_security_and_capacity(self) -> "Settings":
         if self.app_env.lower() == "production":
             if len(self.app_secret_key) < 32 or self.app_secret_key == "development-only-change-me":
                 raise ValueError("APP_SECRET_KEY must be a unique secret of at least 32 characters in production")
             if not self.auth_cookie_secure:
                 raise ValueError("AUTH_COOKIE_SECURE must be true in production")
+            if not self.frontend_url.startswith("https://"):
+                raise ValueError("FRONTEND_URL must use HTTPS in production")
+            if "change-this-local-password" in self.database_url:
+                raise ValueError("DATABASE_URL must use a unique production database password")
+            if not self.app_encryption_key:
+                raise ValueError("APP_ENCRYPTION_KEY is required in production")
+            try:
+                Fernet(self.app_encryption_key.encode())
+            except (ValueError, TypeError) as exc:
+                raise ValueError("APP_ENCRYPTION_KEY must be a valid Fernet key") from exc
+            if self.frontend_url not in self.cors_origins:
+                raise ValueError("API_CORS_ORIGINS must include the exact FRONTEND_URL")
+
         if self.db_pool_size < 1 or self.db_pool_size > 50:
             raise ValueError("DB_POOL_SIZE must be between 1 and 50")
         if self.db_max_overflow < 0 or self.db_max_overflow > 100:
