@@ -8,6 +8,10 @@ branch_labels = None
 depends_on = None
 
 def upgrade() -> None:
+    bind = op.get_bind()
+    # The legacy initial migration creates current metadata dynamically on fresh databases.
+    if sa.inspect(bind).has_table("refresh_tokens"):
+        return
     op.create_table(
         "refresh_tokens",
         sa.Column("id", sa.Uuid(), nullable=False),
