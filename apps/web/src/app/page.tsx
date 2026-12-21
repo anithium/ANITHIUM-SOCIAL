@@ -107,7 +107,7 @@ export default function Home() {
         <div key={item} className={`nav-item ${index === 0 ? "nav-item-active" : ""}`}><span className="nav-dot">{["◫", "▦", "＋", "↗", "▤", "▧"][index]}</span>{item}{index === 0 && <span className="ml-auto size-1.5 rounded-full bg-violet-600" />}</div>
       ))}</nav>
       <p className="section-label mt-8">CHANNELS</p>
-      <div className="space-y-4 px-3 text-sm"><p className="flex items-center gap-2"><span className="size-2 rounded-full bg-fuchsia-500" /> Instagram <span className="ml-auto text-xs text-amber-600">Connect</span></p><p className="text-slate-400">Facebook <span className="float-right text-xs">Soon</span></p><p className="text-slate-400">LinkedIn <span className="float-right text-xs">Soon</span></p><p className="text-slate-400">X <span className="float-right text-xs">Soon</span></p></div>
+      <div className="space-y-4 px-3 text-sm"><Link href="/accounts" className="flex items-center gap-2 hover:text-violet-600"><span className="size-2 rounded-full bg-fuchsia-500" /> Social accounts <span className="ml-auto text-xs text-violet-600">Manage</span></Link><p className="text-slate-400">Facebook <span className="float-right text-xs">Soon</span></p><p className="text-slate-400">LinkedIn <span className="float-right text-xs">Soon</span></p><p className="text-slate-400">X <span className="float-right text-xs">Soon</span></p></div>
       <div className="sidebar-bottom"><div className="user-avatar">{(user.full_name || user.email).slice(0, 1).toUpperCase()}</div><div className="min-w-0 flex-1"><p className="truncate text-sm font-medium">{user.full_name || "Account"}</p><p className="truncate text-xs text-[var(--muted)]">{user.email}</p></div><button className="icon-button" onClick={handleLogout} disabled={loggingOut} aria-label="Sign out" title="Sign out">↗</button></div>
     </aside>
     <section className="min-w-0 flex-1 p-5 md:p-9">
@@ -154,7 +154,7 @@ export default function Home() {
             <div className="mx-auto grid size-11 place-items-center rounded-xl bg-fuchsia-50 text-xl text-fuchsia-600">◎</div>
             <p className="mt-3 text-sm font-medium">Instagram is up first</p>
             <p className="mt-1 text-xs leading-5 text-[var(--muted)]">Official Meta OAuth connection is the next integration milestone.</p>
-            <span className="mt-4 inline-flex rounded-full bg-slate-100 px-3 py-1 text-xs text-slate-500">Not connected</span>
+            <Link href="/accounts" className="mt-4 inline-flex rounded-lg bg-violet-600 px-4 py-2 text-xs font-semibold text-white hover:bg-violet-700">Manage social accounts</Link>
           </div>
         </div>
       </div>
