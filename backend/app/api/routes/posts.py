@@ -1,11 +1,12 @@
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, require_workspace_member
-from app.db.models import Post, User
+from app.db.models import MediaAsset, Post, PostMedia, User
 from app.db.session import get_db
 from app.schemas.posts import PostCreateRequest, PostResponse, PostUpdateRequest
 
@@ -111,5 +112,104 @@ async def delete_post(
     if post.status != "draft":
         raise HTTPException(status_code=409, detail="Only draft posts can be deleted")
     await db.delete(post)
+    await db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+class PostMediaAttachRequest(BaseModel):
+    media_asset_id: UUID
+    position: int = Field(default=0, ge=0, le=100)
+
+
+def serialize_post_media(workspace_id: UUID, link: PostMedia, asset: MediaAsset) -> dict[str, object]:
+    return {
+        "id": link.id,
+        "media_asset_id": asset.id,
+        "original_filename": asset.original_filename,
+        "content_type": asset.content_type,
+        "size_bytes": asset.size_bytes,
+        "position": link.position,
+        "content_url": f"/api/v1/workspaces/{workspace_id}/media/{asset.id}/content",
+    }
+
+
+@router.get("/{post_id}/media")
+async def list_post_media(
+    workspace_id: UUID,
+    post_id: UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> list[dict[str, object]]:
+    await require_workspace_member(workspace_id, user, db)
+    await get_workspace_post(workspace_id, post_id, db)
+    result = await db.execute(
+        select(PostMedia, MediaAsset)
+        .join(MediaAsset, MediaAsset.id == PostMedia.media_asset_id)
+        .where(PostMedia.post_id == post_id, MediaAsset.workspace_id == workspace_id)
+        .order_by(PostMedia.position.asc(), PostMedia.created_at.asc())
+    )
+    return [serialize_post_media(workspace_id, link, asset) for link, asset in result.all()]
+
+
+@router.post("/{post_id}/media", status_code=status.HTTP_201_CREATED)
+async def attach_post_media(
+    workspace_id: UUID,
+    post_id: UUID,
+    payload: PostMediaAttachRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, object]:
+    await require_workspace_member(workspace_id, user, db)
+    post = await get_workspace_post(workspace_id, post_id, db)
+    if post.status != "draft":
+        raise HTTPException(status_code=409, detail="Only draft posts can be edited")
+    result = await db.execute(
+        select(MediaAsset).where(
+            MediaAsset.id == payload.media_asset_id,
+            MediaAsset.workspace_id == workspace_id,
+        )
+    )
+    asset = result.scalar_one_or_none()
+    if asset is None:
+        raise HTTPException(status_code=404, detail="Media file not found in this workspace")
+    existing = await db.execute(
+        select(PostMedia).where(
+            PostMedia.post_id == post_id,
+            PostMedia.media_asset_id == asset.id,
+        )
+    )
+    link = existing.scalar_one_or_none()
+    if link is None:
+        link = PostMedia(post_id=post_id, media_asset_id=asset.id, position=payload.position)
+        db.add(link)
+    else:
+        link.position = payload.position
+    await db.commit()
+    await db.refresh(link)
+    return serialize_post_media(workspace_id, link, asset)
+
+
+@router.delete("/{post_id}/media/{asset_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def detach_post_media(
+    workspace_id: UUID,
+    post_id: UUID,
+    asset_id: UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> Response:
+    await require_workspace_member(workspace_id, user, db)
+    post = await get_workspace_post(workspace_id, post_id, db)
+    if post.status != "draft":
+        raise HTTPException(status_code=409, detail="Only draft posts can be edited")
+    result = await db.execute(
+        select(PostMedia).where(
+            PostMedia.post_id == post_id,
+            PostMedia.media_asset_id == asset_id,
+        )
+    )
+    link = result.scalar_one_or_none()
+    if link is None:
+        raise HTTPException(status_code=404, detail="Post attachment not found")
+    await db.delete(link)
     await db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
