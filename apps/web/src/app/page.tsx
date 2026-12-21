@@ -1,7 +1,13 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { apiRequest, User, Workspace } from "@/lib/api";
+
 const navigation = ["Overview", "Calendar", "Create post", "Published", "Drafts", "Media library"];
 
 function MetricCard({ label, value, hint }: { label: string; value: string; hint: string }) {
-  return <div className="rounded-2xl border border-[var(--border)] bg-white p-5 shadow-sm">
+  return <div className="metric-card">
     <p className="text-sm text-[var(--muted)]">{label}</p>
     <p className="mt-3 text-3xl font-semibold tracking-tight">{value}</p>
     <p className="mt-2 text-xs text-[var(--muted)]">{hint}</p>
@@ -9,53 +15,102 @@ function MetricCard({ label, value, hint }: { label: string; value: string; hint
 }
 
 export default function Home() {
+  const router = useRouter();
+  const [user, setUser] = useState<User | null>(null);
+  const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loggingOut, setLoggingOut] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    async function loadDashboard() {
+      try {
+        const [currentUser, userWorkspaces] = await Promise.all([
+          apiRequest<User>("/auth/me"),
+          apiRequest<Workspace[]>("/workspaces"),
+        ]);
+        if (active) {
+          setUser(currentUser);
+          setWorkspaces(userWorkspaces);
+        }
+      } catch {
+        if (active) router.replace("/login");
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+    void loadDashboard();
+    return () => { active = false; };
+  }, [router]);
+
+  async function handleLogout() {
+    setLoggingOut(true);
+    try {
+      await apiRequest<void>("/auth/logout", { method: "POST" });
+    } finally {
+      router.replace("/login");
+      router.refresh();
+    }
+  }
+
+  if (loading) {
+    return <main className="grid min-h-screen place-items-center"><div className="text-center"><div className="loading-mark">A</div><p className="mt-4 text-sm text-[var(--muted)]">Loading your workspace…</p></div></main>;
+  }
+
+  if (!user) return null;
+
+  const activeWorkspace = workspaces[0];
+
   return <main className="min-h-screen md:flex">
-    <aside className="w-full border-b border-[var(--border)] bg-white p-5 md:min-h-screen md:w-64 md:border-b-0 md:border-r">
+    <aside className="sidebar">
       <div className="flex items-center gap-3">
-        <div className="grid size-10 place-items-center rounded-xl bg-[var(--accent)] text-lg font-bold text-white">A</div>
+        <div className="brand-mark">A</div>
         <div><p className="font-semibold tracking-tight">ANITHIUM</p><p className="text-xs text-[var(--muted)]">SOCIAL</p></div>
       </div>
-      <p className="mb-3 mt-10 text-[10px] font-semibold uppercase tracking-[0.18em] text-[var(--muted)]">Workspace</p>
+      <p className="section-label">WORKSPACE</p>
+      <div className="workspace-switcher"><span className="workspace-avatar">{activeWorkspace?.name?.slice(0, 1).toUpperCase() || "W"}</span><span className="min-w-0 flex-1 truncate">{activeWorkspace?.name || "No workspace"}</span><span className="text-xs text-[var(--muted)]">⌄</span></div>
+      <p className="section-label mt-8">PUBLISHING</p>
       <nav className="grid gap-1">{navigation.map((item, index) =>
-        <div key={item} className={`rounded-xl px-3 py-2.5 text-sm ${index === 0 ? "bg-violet-50 font-semibold text-violet-700" : "text-slate-600"}`}>{item}</div>
+        <div key={item} className={`nav-item ${index === 0 ? "nav-item-active" : ""}`}><span className="nav-dot">{["◫", "▦", "＋", "↗", "▤", "▧"][index]}</span>{item}{index === 0 && <span className="ml-auto size-1.5 rounded-full bg-violet-600" />}</div>
       )}</nav>
-      <p className="mb-3 mt-9 text-[10px] font-semibold uppercase tracking-[0.18em] text-[var(--muted)]">Channels</p>
-      <div className="space-y-3 text-sm">
-        <p className="flex items-center gap-2"><span className="size-2 rounded-full bg-fuchsia-500" /> Instagram <span className="ml-auto text-xs text-amber-600">Next</span></p>
-        <p className="text-slate-400">Facebook · Later</p><p className="text-slate-400">LinkedIn · Later</p><p className="text-slate-400">X · Later</p>
-      </div>
+      <p className="section-label mt-8">CHANNELS</p>
+      <div className="space-y-4 px-3 text-sm"><p className="flex items-center gap-2"><span className="size-2 rounded-full bg-fuchsia-500" /> Instagram <span className="ml-auto text-xs text-amber-600">Connect</span></p><p className="text-slate-400">Facebook <span className="float-right text-xs">Soon</span></p><p className="text-slate-400">LinkedIn <span className="float-right text-xs">Soon</span></p><p className="text-slate-400">X <span className="float-right text-xs">Soon</span></p></div>
+      <div className="sidebar-bottom"><div className="user-avatar">{(user.full_name || user.email).slice(0, 1).toUpperCase()}</div><div className="min-w-0 flex-1"><p className="truncate text-sm font-medium">{user.full_name || "Account"}</p><p className="truncate text-xs text-[var(--muted)]">{user.email}</p></div><button className="icon-button" onClick={handleLogout} disabled={loggingOut} aria-label="Sign out" title="Sign out">↗</button></div>
     </aside>
     <section className="min-w-0 flex-1 p-5 md:p-9">
       <header className="flex flex-wrap items-center justify-between gap-4">
-        <div><p className="text-sm text-[var(--muted)]">Your workspace</p><h1 className="mt-1 text-2xl font-semibold tracking-tight md:text-3xl">Good to see you.</h1><p className="mt-2 text-sm text-[var(--muted)]">Your social publishing workspace, all in one place.</p></div>
-        <span className="rounded-full border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-medium text-amber-700">Setup in progress</span>
+        <div><p className="text-sm text-[var(--muted)]">Workspace overview</p><h1 className="mt-1 text-2xl font-semibold tracking-tight md:text-3xl">Good to see you, {(user.full_name || "there").split(" ")[0]}.</h1><p className="mt-2 text-sm text-[var(--muted)]">Here’s what’s happening with your social content.</p></div>
+        <span className="status-pill">● Setup in progress</span>
       </header>
+      {error && <p className="form-error mt-5">{error}</p>}
       <div className="mt-8 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <MetricCard label="Published posts" value="—" hint="Publishing is not connected" />
-        <MetricCard label="Scheduled" value="—" hint="Upcoming content" />
-        <MetricCard label="Connected channels" value="0" hint="Connect Instagram to begin" />
-        <MetricCard label="Failed posts" value="—" hint="No publishing jobs yet" />
+        <MetricCard label="Published posts" value="0" hint="No posts published yet" />
+        <MetricCard label="Scheduled" value="0" hint="Your upcoming content" />
+        <MetricCard label="Connected channels" value="0" hint="Connect your first account" />
+        <MetricCard label="Failed posts" value="0" hint="No publishing jobs yet" />
       </div>
       <div className="mt-7 grid gap-5 xl:grid-cols-[1.5fr_1fr]">
-        <div className="rounded-2xl border border-[var(--border)] bg-white p-6 shadow-sm">
-          <h2 className="font-semibold">Get started</h2><p className="mt-1 text-sm text-[var(--muted)]">Your first setup milestones.</p>
+        <div className="panel-card p-6">
+          <h2 className="font-semibold">Your next steps</h2><p className="mt-1 text-sm text-[var(--muted)]">A few things to get your publishing workflow ready.</p>
           <div className="mt-6 space-y-4">
             {[
-              ["01", "Configure your local environment", "Start the application with Docker Compose."],
-              ["02", "Connect an Instagram professional account", "Meta developer credentials and permissions are required."],
-              ["03", "Create your first scheduled post", "Composer and scheduling are planned next."]
-            ].map(([number, title, description]) => <div key={number} className="flex gap-4 rounded-xl border border-slate-100 p-4">
-              <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-slate-100 text-xs font-semibold text-slate-600">{number}</span>
+              ["01", "Your workspace is ready", activeWorkspace?.name || "Create a workspace to get started.", "complete"],
+              ["02", "Connect an Instagram professional account", "Link your account through Meta's official authorization flow.", "pending"],
+              ["03", "Create your first post", "Draft content and prepare it for scheduling.", "pending"]
+            ].map(([number, title, description, state]) => <div key={number} className="flex gap-4 rounded-xl border border-slate-100 p-4">
+              <span className={`step-number ${state === "complete" ? "step-complete" : ""}`}>{state === "complete" ? "✓" : number}</span>
               <div><p className="text-sm font-medium">{title}</p><p className="mt-1 text-xs leading-5 text-[var(--muted)]">{description}</p></div>
+              {state === "complete" && <span className="ml-auto text-xs font-medium text-emerald-600">Done</span>}
             </div>)}
           </div>
         </div>
-        <div className="rounded-2xl border border-[var(--border)] bg-white p-6 shadow-sm">
-          <h2 className="font-semibold">Channel connections</h2><p className="mt-1 text-sm text-[var(--muted)]">Your connected social accounts.</p>
+        <div className="panel-card p-6">
+          <h2 className="font-semibold">Channel connections</h2><p className="mt-1 text-sm text-[var(--muted)]">Manage the social accounts linked to this workspace.</p>
           <div className="mt-6 rounded-xl border border-dashed border-slate-200 p-5 text-center">
-            <div className="mx-auto grid size-11 place-items-center rounded-xl bg-fuchsia-50 text-xl">◎</div>
+            <div className="mx-auto grid size-11 place-items-center rounded-xl bg-fuchsia-50 text-xl text-fuchsia-600">◎</div>
             <p className="mt-3 text-sm font-medium">Instagram is up first</p>
-            <p className="mt-1 text-xs leading-5 text-[var(--muted)]">Account connection will be enabled after Meta OAuth is implemented.</p>
+            <p className="mt-1 text-xs leading-5 text-[var(--muted)]">Official Meta OAuth connection is the next integration milestone.</p>
             <span className="mt-4 inline-flex rounded-full bg-slate-100 px-3 py-1 text-xs text-slate-500">Not connected</span>
           </div>
         </div>
