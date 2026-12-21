@@ -38,10 +38,7 @@ export default function CreatePostPage() {
   }, []);
 
   useEffect(() => {
-    if (!workspaceId) {
-      setPosts([]);
-      return;
-    }
+    if (!workspaceId) return;
     let active = true;
     Promise.all([
       apiRequest<Post[]>(`/workspaces/${workspaceId}/posts?limit=50`),
