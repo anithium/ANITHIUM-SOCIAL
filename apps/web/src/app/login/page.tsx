@@ -5,7 +5,7 @@ import { useState } from "react";
 import type { FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { apiRequest } from "@/lib/api";
-import type { AuthResponse } from "@/lib/api";
+import type { SessionResponse } from "@/lib/api";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -19,7 +19,7 @@ export default function LoginPage() {
     setError("");
     setLoading(true);
     try {
-      await apiRequest<AuthResponse>("/auth/login", {
+      await apiRequest<SessionResponse>("/auth/login", {
         method: "POST",
         body: JSON.stringify({ email, password }),
       });
