@@ -3,7 +3,8 @@ from urllib.parse import urlencode
 from uuid import UUID
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi.responses import RedirectResponse
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -25,8 +26,8 @@ def _state_serializer() -> URLSafeTimedSerializer:
 
 @router.get("/connect")
 async def connect_instagram(
+    response: Response,
     workspace_id: UUID = Query(...),
-    response: Response = None,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, str]:
@@ -60,7 +61,6 @@ async def connect_instagram(
 @router.get("/callback")
 async def instagram_callback(
     request: Request,
-    response: Response,
     code: str | None = None,
     state: str | None = None,
     error: str | None = None,
@@ -170,14 +170,12 @@ async def instagram_callback(
         account.status = "active"
     await db.commit()
     await db.refresh(account)
-    return {
-        "connected": True,
-        "account": {
-            "id": str(account.id),
-            "platform": account.platform,
-            "account_name": account.account_name,
-            "status": account.status,
-            "token_expires_at": account.token_expires_at.isoformat() if account.token_expires_at else None,
-        },
-        "message": "Instagram account connected successfully.",
-    }
+    redirect = RedirectResponse(url=settings.frontend_url.rstrip("/") + "/accounts?connected=instagram", status_code=303)
+    redirect.delete_cookie(
+        key=_STATE_COOKIE,
+        path="/api/v1/integrations/instagram",
+        httponly=True,
+        secure=settings.auth_cookie_secure,
+        samesite="lax",
+    )
+    return redirect
