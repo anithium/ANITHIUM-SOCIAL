@@ -127,6 +127,7 @@ export default function CreatePostPage() {
       if (editingPostId === postId) {
         setEditingPostId("");
         setCaption("");
+        setSelectedMediaIds([]);
       }
       setNotice("Draft deleted.");
     } catch (err) {
@@ -212,7 +213,7 @@ export default function CreatePostPage() {
                 <button type="submit" disabled={saving || !workspaceId} className="rounded-xl bg-violet-600 px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-violet-700 disabled:cursor-not-allowed disabled:opacity-50">
                   {saving ? "Saving…" : editingPostId ? "Update draft" : "Save draft"}
                 </button>
-                {editingPostId && <button type="button" onClick={() => { setEditingPostId(""); setCaption(""); }} className="rounded-xl border border-slate-200 px-5 py-3 text-sm font-semibold text-slate-600 hover:bg-slate-50">Cancel edit</button>}
+                {editingPostId && <button type="button" onClick={() => { setEditingPostId(""); setCaption(""); setSelectedMediaIds([]); }} className="rounded-xl border border-slate-200 px-5 py-3 text-sm font-semibold text-slate-600 hover:bg-slate-50">Cancel edit</button>}
               </div>
             </form>
             <p className="mt-6 rounded-xl bg-violet-50 p-4 text-xs leading-5 text-violet-800">
