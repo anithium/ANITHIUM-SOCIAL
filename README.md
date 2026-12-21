@@ -40,16 +40,18 @@ docker compose exec api alembic upgrade head
 
 ### Authentication API
 
-- `POST /api/v1/auth/register` — create an account and its first owner workspace
-- `POST /api/v1/auth/login` — create an HttpOnly browser session cookie
+- `POST /api/v1/auth/register` — create an account and its first owner workspace (limited to 5 attempts per IP per hour)
+- `POST /api/v1/auth/login` — create an HttpOnly browser session cookie (limited to 10 attempts per IP per 15 minutes)
 - `GET /api/v1/auth/me` — return the authenticated user
 - `GET /api/v1/workspaces` — list only workspaces the user belongs to
 - `POST /api/v1/workspaces` — create a workspace for the authenticated user
 - `GET /api/v1/workspaces/{workspace_id}` — retrieve a workspace the user belongs to
 - `PATCH /api/v1/workspaces/{workspace_id}` — rename a workspace (owner only)
+- `GET /api/v1/workspaces/{workspace_id}` — retrieve a workspace the user belongs to
+- `PATCH /api/v1/workspaces/{workspace_id}` — rename a workspace (owner only)
 
 Browser clients use the HttpOnly session cookie automatically; the access token is not returned in JSON. Protected requests require the configured frontend Origin when authenticated by cookie.
-Passwords are hashed with Argon2. Browser sessions use an HttpOnly, SameSite=Lax cookie; the API also returns a bearer token for non-browser clients. Cookie-authenticated unsafe requests are checked against the configured frontend Origin. For production, set `APP_ENV=production`, a unique `APP_SECRET_KEY` of at least 32 characters, `AUTH_COOKIE_SECURE=true`, the exact HTTPS `FRONTEND_URL`, and matching `API_CORS_ORIGINS`. Production configuration refuses to start with an insecure cookie or weak default secret.
+Passwords are hashed with Argon2. Browser sessions use an HttpOnly, SameSite=Lax cookie; the API also returns a bearer token for non-browser clients. Cookie-authenticated unsafe requests are checked against the configured frontend Origin. Login and registration use Redis-backed, atomic rate limits; authentication fails closed if Redis is unavailable. PostgreSQL connection pool size, overflow and timeout are configurable. For production, set `APP_ENV=production`, a unique `APP_SECRET_KEY` of at least 32 characters, `AUTH_COOKIE_SECURE=true`, the exact HTTPS `FRONTEND_URL`, and matching `API_CORS_ORIGINS`. Production configuration refuses to start with an insecure cookie or weak default secret.
 
 - Web: http://localhost:3001
 - API docs: http://localhost:8001/docs
