@@ -9,14 +9,19 @@ class RegisterRequest(BaseModel):
     full_name: str | None = Field(default=None, max_length=160)
     workspace_name: str = Field(default="My Workspace", min_length=2, max_length=120)
 
-    @field_validator("full_name", "workspace_name")
+    @field_validator("full_name")
     @classmethod
-    def trim_text(cls, value: str | None) -> str | None:
+    def normalize_full_name(cls, value: str | None) -> str | None:
         if value is None:
             return None
+        return value.strip() or None
+
+    @field_validator("workspace_name")
+    @classmethod
+    def normalize_workspace_name(cls, value: str) -> str:
         cleaned = value.strip()
-        if not cleaned and cls.__name__ == "RegisterRequest":
-            return cleaned
+        if len(cleaned) < 2:
+            raise ValueError("Workspace name must contain at least 2 characters")
         return cleaned
 
 
