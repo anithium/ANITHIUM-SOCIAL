@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { apiRequest, User, Workspace } from "@/lib/api";
+import { apiRequest } from "@/lib/api";
+import type { User, Workspace } from "@/lib/api";
 
 const navigation = ["Overview", "Calendar", "Create post", "Published", "Drafts", "Media library"];
 
@@ -20,6 +21,10 @@ export default function Home() {
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [loading, setLoading] = useState(true);
   const [loggingOut, setLoggingOut] = useState(false);
+  const [activeWorkspaceId, setActiveWorkspaceId] = useState("");
+  const [newWorkspaceName, setNewWorkspaceName] = useState("");
+  const [workspaceSaving, setWorkspaceSaving] = useState(false);
+  const [workspaceError, setWorkspaceError] = useState("");
 
   useEffect(() => {
     let active = true;
@@ -32,6 +37,7 @@ export default function Home() {
         if (active) {
           setUser(currentUser);
           setWorkspaces(userWorkspaces);
+          setActiveWorkspaceId(userWorkspaces[0]?.id || "");
         }
       } catch {
         if (active) router.replace("/login");
@@ -61,7 +67,26 @@ export default function Home() {
 
   if (!user) return null;
 
-  const activeWorkspace = workspaces[0];
+  const activeWorkspace = workspaces.find((workspace) => workspace.id === activeWorkspaceId) || workspaces[0];
+
+  async function handleCreateWorkspace(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setWorkspaceError("");
+    setWorkspaceSaving(true);
+    try {
+      const created = await apiRequest<Workspace>("/workspaces", {
+        method: "POST",
+        body: JSON.stringify({ name: newWorkspaceName }),
+      });
+      setWorkspaces((current) => [...current, created]);
+      setActiveWorkspaceId(created.id);
+      setNewWorkspaceName("");
+    } catch (err) {
+      setWorkspaceError(err instanceof Error ? err.message : "Unable to create workspace.");
+    } finally {
+      setWorkspaceSaving(false);
+    }
+  }
 
   return <main className="min-h-screen md:flex">
     <aside className="sidebar">
@@ -70,7 +95,7 @@ export default function Home() {
         <div><p className="font-semibold tracking-tight">ANITHIUM</p><p className="text-xs text-[var(--muted)]">SOCIAL</p></div>
       </div>
       <p className="section-label">WORKSPACE</p>
-      <div className="workspace-switcher"><span className="workspace-avatar">{activeWorkspace?.name?.slice(0, 1).toUpperCase() || "W"}</span><span className="min-w-0 flex-1 truncate">{activeWorkspace?.name || "No workspace"}</span><span className="text-xs text-[var(--muted)]">⌄</span></div>
+      <label className="workspace-switcher"><span className="workspace-avatar">{activeWorkspace?.name?.slice(0, 1).toUpperCase() || "W"}</span><select aria-label="Active workspace" value={activeWorkspace?.id || ""} onChange={(event) => setActiveWorkspaceId(event.target.value)} className="min-w-0 flex-1 truncate bg-transparent text-sm outline-none"><option value="" disabled>Select workspace</option>{workspaces.map((workspace) => <option key={workspace.id} value={workspace.id}>{workspace.name}</option>)}</select></label>
       <p className="section-label mt-8">PUBLISHING</p>
       <nav className="grid gap-1">{navigation.map((item, index) =>
         <div key={item} className={`nav-item ${index === 0 ? "nav-item-active" : ""}`}><span className="nav-dot">{["◫", "▦", "＋", "↗", "▤", "▧"][index]}</span>{item}{index === 0 && <span className="ml-auto size-1.5 rounded-full bg-violet-600" />}</div>
