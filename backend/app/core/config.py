@@ -1,5 +1,6 @@
 from functools import lru_cache
 
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -22,6 +23,17 @@ class Settings(BaseSettings):
     instagram_graph_api_version: str = ""
 
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+
+    @model_validator(mode="after")
+    def validate_production_security(self) -> "Settings":
+        if self.app_env.lower() == "production":
+            if len(self.app_secret_key) < 32 or self.app_secret_key == "development-only-change-me":
+                raise ValueError("APP_SECRET_KEY must be a unique secret of at least 32 characters in production")
+            if not self.auth_cookie_secure:
+                raise ValueError("AUTH_COOKIE_SECURE must be true in production")
+        if self.access_token_expire_minutes < 5 or self.access_token_expire_minutes > 1440:
+            raise ValueError("ACCESS_TOKEN_EXPIRE_MINUTES must be between 5 and 1440")
+        return self
 
     @property
     def cors_origins(self) -> list[str]:
