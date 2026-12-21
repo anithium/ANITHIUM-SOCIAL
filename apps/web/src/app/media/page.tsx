@@ -38,7 +38,7 @@ export default function MediaLibraryPage() {
   }, []);
 
   useEffect(() => {
-    if (!workspaceId) { setAssets([]); return; }
+    if (!workspaceId) return;
     let active = true;
     apiRequest<MediaAsset[]>("/workspaces/" + workspaceId + "/media?limit=100")
       .then((items) => { if (active) setAssets(items); })
