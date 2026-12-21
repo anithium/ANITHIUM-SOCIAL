@@ -38,6 +38,16 @@ export type MediaAsset = {
   content_url: string;
 };
 
+export type PostMedia = {
+  id: string;
+  media_asset_id: string;
+  original_filename: string;
+  content_type: string;
+  size_bytes: number;
+  position: number;
+  content_url: string;
+};
+
 export type SessionResponse = {
   user: User;
 };
