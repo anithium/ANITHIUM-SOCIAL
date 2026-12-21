@@ -53,3 +53,22 @@ def create_refresh_token() -> str:
 
 def hash_refresh_token(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def encrypt_secret(value: str) -> str:
+    from cryptography.fernet import Fernet
+
+    if not settings.app_encryption_key:
+        raise RuntimeError("APP_ENCRYPTION_KEY is not configured")
+    return Fernet(settings.app_encryption_key.encode()).encrypt(value.encode("utf-8")).decode("utf-8")
+
+
+def decrypt_secret(value: str) -> str:
+    from cryptography.fernet import Fernet, InvalidToken
+
+    if not settings.app_encryption_key:
+        raise RuntimeError("APP_ENCRYPTION_KEY is not configured")
+    try:
+        return Fernet(settings.app_encryption_key.encode()).decrypt(value.encode("utf-8")).decode("utf-8")
+    except (InvalidToken, ValueError, TypeError) as exc:
+        raise ValueError("Stored credential could not be decrypted") from exc
