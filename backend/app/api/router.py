@@ -1,11 +1,12 @@
 from fastapi import APIRouter
 
-from app.api.routes import auth, workspaces
+from app.api.routes import auth, posts, workspaces
 
 api_router = APIRouter(prefix="/api/v1")
 
 api_router.include_router(auth.router)
 api_router.include_router(workspaces.router)
+api_router.include_router(posts.router)
 
 
 @api_router.get("/status", tags=["system"])
