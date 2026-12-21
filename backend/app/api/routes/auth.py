@@ -1,11 +1,12 @@
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user
+from app.core.config import settings
 from app.core.security import create_access_token, hash_password, verify_password
 from app.db.models import User, Workspace, WorkspaceMember
 from app.db.session import get_db
@@ -14,9 +15,24 @@ from app.schemas.auth import AuthResponse, LoginRequest, RegisterRequest, UserRe
 router = APIRouter(prefix="/auth", tags=["authentication"])
 
 
+def attach_auth_cookie(response: Response, user: User) -> str:
+    token = create_access_token(user.id)
+    response.set_cookie(
+        key=settings.auth_cookie_name,
+        value=token,
+        max_age=settings.access_token_expire_minutes * 60,
+        httponly=True,
+        secure=settings.auth_cookie_secure,
+        samesite="lax",
+        path="/api/v1",
+    )
+    return token
+
+
 @router.post("/register", response_model=AuthResponse, status_code=status.HTTP_201_CREATED)
 async def register(
     payload: RegisterRequest,
+    response: Response,
     db: AsyncSession = Depends(get_db),
 ) -> AuthResponse:
     email = str(payload.email).strip().lower()
@@ -47,12 +63,14 @@ async def register(
         await db.rollback()
         raise HTTPException(status_code=409, detail="An account with this email already exists") from None
 
-    return AuthResponse(access_token=create_access_token(user.id), user=UserResponse.model_validate(user))
+    token = attach_auth_cookie(response, user)
+    return AuthResponse(access_token=token, user=UserResponse.model_validate(user))
 
 
 @router.post("/login", response_model=AuthResponse)
 async def login(
     payload: LoginRequest,
+    response: Response,
     db: AsyncSession = Depends(get_db),
 ) -> AuthResponse:
     email = str(payload.email).strip().lower()
@@ -72,7 +90,21 @@ async def login(
     if not user.is_active:
         raise HTTPException(status_code=403, detail="User account is disabled")
 
-    return AuthResponse(access_token=create_access_token(user.id), user=UserResponse.model_validate(user))
+    token = attach_auth_cookie(response, user)
+    return AuthResponse(access_token=token, user=UserResponse.model_validate(user))
+
+
+@router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
+async def logout(response: Response) -> Response:
+    response.delete_cookie(
+        key=settings.auth_cookie_name,
+        path="/api/v1",
+        httponly=True,
+        secure=settings.auth_cookie_secure,
+        samesite="lax",
+    )
+    response.status_code = status.HTTP_204_NO_CONTENT
+    return response
 
 
 @router.get("/me", response_model=UserResponse)
