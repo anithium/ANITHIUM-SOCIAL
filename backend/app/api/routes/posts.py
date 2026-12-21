@@ -6,7 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, require_workspace_member
-from app.db.models import MediaAsset, Post, PostMedia, User
+from app.db.models import MediaAsset, Post, PostMedia, PostVariant, SocialAccount, User
 from app.db.session import get_db
 from app.schemas.posts import PostCreateRequest, PostResponse, PostUpdateRequest
 
@@ -211,5 +211,150 @@ async def detach_post_media(
     if link is None:
         raise HTTPException(status_code=404, detail="Post attachment not found")
     await db.delete(link)
+    await db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+class PostVariantCreateRequest(BaseModel):
+    social_account_id: UUID
+    caption: str = Field(default="", max_length=20_000)
+
+
+class PostVariantUpdateRequest(BaseModel):
+    caption: str = Field(max_length=20_000)
+
+
+def serialize_post_variant(variant: PostVariant, account: SocialAccount) -> dict[str, object]:
+    return {
+        "id": variant.id,
+        "post_id": variant.post_id,
+        "social_account_id": account.id,
+        "platform": account.platform,
+        "account_name": account.account_name,
+        "caption": variant.caption,
+        "status": variant.status,
+        "created_at": variant.created_at,
+        "updated_at": variant.updated_at,
+    }
+
+
+@router.get("/{post_id}/variants")
+async def list_post_variants(
+    workspace_id: UUID,
+    post_id: UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> list[dict[str, object]]:
+    await require_workspace_member(workspace_id, user, db)
+    await get_workspace_post(workspace_id, post_id, db)
+    result = await db.execute(
+        select(PostVariant, SocialAccount)
+        .join(SocialAccount, SocialAccount.id == PostVariant.social_account_id)
+        .where(PostVariant.post_id == post_id, SocialAccount.workspace_id == workspace_id)
+        .order_by(PostVariant.created_at.asc())
+    )
+    return [serialize_post_variant(variant, account) for variant, account in result.all()]
+
+
+@router.post("/{post_id}/variants", status_code=status.HTTP_201_CREATED)
+async def create_post_variant(
+    workspace_id: UUID,
+    post_id: UUID,
+    payload: PostVariantCreateRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, object]:
+    await require_workspace_member(workspace_id, user, db)
+    post = await get_workspace_post(workspace_id, post_id, db)
+    if post.status != "draft":
+        raise HTTPException(status_code=409, detail="Only draft posts can be edited")
+    result = await db.execute(
+        select(SocialAccount).where(
+            SocialAccount.id == payload.social_account_id,
+            SocialAccount.workspace_id == workspace_id,
+            SocialAccount.status == "active",
+        )
+    )
+    account = result.scalar_one_or_none()
+    if account is None:
+        raise HTTPException(status_code=404, detail="Active social account not found in this workspace")
+    existing = await db.execute(
+        select(PostVariant).where(
+            PostVariant.post_id == post_id,
+            PostVariant.social_account_id == account.id,
+        )
+    )
+    variant = existing.scalar_one_or_none()
+    if variant is not None:
+        raise HTTPException(status_code=409, detail="A variant for this social account already exists")
+    variant = PostVariant(
+        post_id=post_id,
+        social_account_id=account.id,
+        caption=payload.caption,
+        status="draft",
+    )
+    db.add(variant)
+    await db.commit()
+    await db.refresh(variant)
+    return serialize_post_variant(variant, account)
+
+
+@router.patch("/{post_id}/variants/{variant_id}")
+async def update_post_variant(
+    workspace_id: UUID,
+    post_id: UUID,
+    variant_id: UUID,
+    payload: PostVariantUpdateRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, object]:
+    await require_workspace_member(workspace_id, user, db)
+    post = await get_workspace_post(workspace_id, post_id, db)
+    if post.status != "draft":
+        raise HTTPException(status_code=409, detail="Only draft posts can be edited")
+    result = await db.execute(
+        select(PostVariant, SocialAccount)
+        .join(SocialAccount, SocialAccount.id == PostVariant.social_account_id)
+        .where(
+            PostVariant.id == variant_id,
+            PostVariant.post_id == post_id,
+            SocialAccount.workspace_id == workspace_id,
+        )
+    )
+    row = result.one_or_none()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Post variant not found")
+    variant, account = row
+    variant.caption = payload.caption
+    await db.commit()
+    await db.refresh(variant)
+    return serialize_post_variant(variant, account)
+
+
+@router.delete("/{post_id}/variants/{variant_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_post_variant(
+    workspace_id: UUID,
+    post_id: UUID,
+    variant_id: UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> Response:
+    await require_workspace_member(workspace_id, user, db)
+    post = await get_workspace_post(workspace_id, post_id, db)
+    if post.status != "draft":
+        raise HTTPException(status_code=409, detail="Only draft posts can be edited")
+    result = await db.execute(
+        select(PostVariant)
+        .join(SocialAccount, SocialAccount.id == PostVariant.social_account_id)
+        .where(
+            PostVariant.id == variant_id,
+            PostVariant.post_id == post_id,
+            SocialAccount.workspace_id == workspace_id,
+        )
+    )
+    variant = result.scalar_one_or_none()
+    if variant is None:
+        raise HTTPException(status_code=404, detail="Post variant not found")
+    await db.delete(variant)
     await db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
