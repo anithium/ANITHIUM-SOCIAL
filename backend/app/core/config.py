@@ -20,6 +20,7 @@ class Settings(BaseSettings):
     redis_url: str = "redis://localhost:6380/0"
     frontend_url: str = "http://localhost:3001"
     api_cors_origins: str = "http://localhost:3001"
+    trusted_proxy_ips: str = ""
 
     meta_app_id: str = ""
     meta_app_secret: str = ""
@@ -57,6 +58,10 @@ class Settings(BaseSettings):
         if self.access_token_expire_minutes < 5 or self.access_token_expire_minutes > 1440:
             raise ValueError("ACCESS_TOKEN_EXPIRE_MINUTES must be between 5 and 1440")
         return self
+
+    @property
+    def trusted_proxy_ip_list(self) -> set[str]:
+        return {ip.strip() for ip in self.trusted_proxy_ips.split(",") if ip.strip()}
 
     @property
     def cors_origins(self) -> list[str]:
