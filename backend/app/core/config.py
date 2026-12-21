@@ -8,6 +8,7 @@ class Settings(BaseSettings):
     app_env: str = "development"
     app_secret_key: str = "development-only-change-me"
     app_encryption_key: str = ""
+    access_token_expire_minutes: int = 30
     database_url: str = "postgresql+asyncpg://anithium:change-this-local-password@localhost:5436/anithium_social"
     redis_url: str = "redis://localhost:6380/0"
     frontend_url: str = "http://localhost:3001"
