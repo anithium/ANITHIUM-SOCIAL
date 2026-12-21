@@ -14,36 +14,48 @@ cd ANITHIUM-SOCIAL
 cp .env.example .env
 ```
 
-Edit `.env` and replace local secret/password placeholders. Never commit it.
+Edit `.env` and replace all local secret/password placeholders. Never commit `.env`.
 
-## Start infrastructure
+## Start the application
 
 ```bash
-docker compose up -d
+docker compose up --build -d
 docker compose ps
+docker compose exec api alembic upgrade head
 ```
 
 ## Local endpoints
 
-- PostgreSQL: localhost:5433
-- Redis: localhost:6380
+- Web: http://localhost:3001
+- API docs: http://localhost:8001/docs
+- API liveness: http://localhost:8001/health
+- API readiness (PostgreSQL + Redis): http://localhost:8001/ready
+- PostgreSQL host port: 5436
+- Redis host port: 6380
 
-The API and frontend containers will be added in the next foundation milestone.
+These host ports avoid conflicts with common local development services. Inside Docker, services communicate using their Compose service names and internal ports.
+
+## Validation
+
+```bash
+docker compose exec api pytest -q
+docker compose exec web npm run typecheck
+docker compose exec web npm run lint
+docker compose exec web npm run build
+```
 
 ## Useful commands
 
 ```bash
+docker compose logs -f api
+docker compose logs -f worker
 docker compose logs -f postgres
 docker compose logs -f redis
 docker compose down
 ```
 
-To delete local database and Redis data (destructive):
-
-```bash
-docker compose down -v
-```
+To delete local database and Redis data (destructive), use `docker compose down -v` only when you intentionally want to erase local data.
 
 ## Git policy
 
-Changes are committed directly to `main`, as requested. Inspect status and diffs before each push. Never force-push or overwrite unreviewed work.
+Changes are committed directly to `main`, as requested. Pull before local validation. Never force-push or overwrite unreviewed work.
