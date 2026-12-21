@@ -109,6 +109,7 @@ async def login(
         raise HTTPException(status_code=403, detail="User account is disabled")
 
     attach_auth_cookie(response, user)
+    await issue_refresh_cookie(response, user, db)
     return SessionResponse(user=UserResponse.model_validate(user))
 
 
