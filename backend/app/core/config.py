@@ -13,6 +13,9 @@ class Settings(BaseSettings):
     auth_cookie_name: str = "anithium_access"
     auth_cookie_secure: bool = False
     database_url: str = "postgresql+asyncpg://anithium:change-this-local-password@localhost:5436/anithium_social"
+    db_pool_size: int = 5
+    db_max_overflow: int = 10
+    db_pool_timeout_seconds: int = 30
     redis_url: str = "redis://localhost:6380/0"
     frontend_url: str = "http://localhost:3001"
     api_cors_origins: str = "http://localhost:3001"
@@ -31,6 +34,12 @@ class Settings(BaseSettings):
                 raise ValueError("APP_SECRET_KEY must be a unique secret of at least 32 characters in production")
             if not self.auth_cookie_secure:
                 raise ValueError("AUTH_COOKIE_SECURE must be true in production")
+        if self.db_pool_size < 1 or self.db_pool_size > 50:
+            raise ValueError("DB_POOL_SIZE must be between 1 and 50")
+        if self.db_max_overflow < 0 or self.db_max_overflow > 100:
+            raise ValueError("DB_MAX_OVERFLOW must be between 0 and 100")
+        if self.db_pool_timeout_seconds < 1 or self.db_pool_timeout_seconds > 120:
+            raise ValueError("DB_POOL_TIMEOUT_SECONDS must be between 1 and 120")
         if self.access_token_expire_minutes < 5 or self.access_token_expire_minutes > 1440:
             raise ValueError("ACCESS_TOKEN_EXPIRE_MINUTES must be between 5 and 1440")
         return self
