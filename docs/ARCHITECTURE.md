@@ -11,9 +11,9 @@ Use a modular monolith for the API and a separate background worker. This keeps 
 ## Components
 
 - **Web:** Next.js dashboard, calendar, composer, media library and settings.
-- **API:** FastAPI authentication, workspaces, social accounts, posts, schedules and analytics.
+- **API:** FastAPI authentication, workspace management, social accounts, posts, schedules and analytics.
 - **Database:** PostgreSQL is the durable source of truth.
-- **Queue:** Redis coordinates background work.
+- **Queue and abuse controls:** Redis coordinates background work and atomic authentication rate limits.
 - **Worker:** ARQ executes scheduled publishing and retry jobs.
 - **Adapters:** Isolated official API integrations for each social platform.
 
@@ -33,7 +33,7 @@ Use official Meta APIs. Verify eligible account type, current API version, scope
 
 ## Data tenancy
 
-Workspace-owned tables carry `workspace_id`. Every API query must enforce workspace membership and scope. Secrets must never appear in normal API serializers.
+Workspace-owned tables carry `workspace_id`. Every API query must enforce workspace membership and scope. Workspace reads are membership-checked and workspace updates are owner-only. Secrets must never appear in normal API serializers. Browser authentication uses an HttpOnly, SameSite=Lax cookie; unsafe cookie-authenticated requests validate the configured frontend Origin.
 
 ## Time and scheduling
 
@@ -45,4 +45,4 @@ Start with local storage behind a storage interface. Validate MIME type and file
 
 ## SaaS readiness
 
-Future capabilities include workspace membership, roles, entitlements, rate limits, audit events, retention policies and usage quotas.
+Future capabilities include richer workspace roles, entitlements, audit events, retention policies and usage quotas. Login and registration are already protected by Redis-backed per-IP rate limits. Production startup rejects weak JWT secrets and insecure auth cookies.
