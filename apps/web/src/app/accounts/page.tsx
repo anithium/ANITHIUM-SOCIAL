@@ -1,0 +1,135 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import { apiRequest } from "@/lib/api";
+import type { Workspace } from "@/lib/api";
+
+type ConnectedAccount = {
+  id: string;
+  workspace_id: string;
+  platform: string;
+  account_name: string;
+  status: string;
+  token_expires_at: string | null;
+  scopes: string[];
+  created_at: string;
+};
+
+export default function AccountsPage() {
+  const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
+  const [workspaceId, setWorkspaceId] = useState("");
+  const [accounts, setAccounts] = useState<ConnectedAccount[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [connecting, setConnecting] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    apiRequest<Workspace[]>("/workspaces")
+      .then((items) => {
+        if (!active) return;
+        setWorkspaces(items);
+        setWorkspaceId(items[0]?.id || "");
+      })
+      .catch((err: unknown) => {
+        if (active) setError(err instanceof Error ? err.message : "Unable to load workspaces.");
+      })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    if (!workspaceId) return;
+    let active = true;
+    apiRequest<ConnectedAccount[]>("/workspaces/" + workspaceId + "/social-accounts")
+      .then((items) => { if (active) setAccounts(items); })
+      .catch((err: unknown) => {
+        if (active) setError(err instanceof Error ? err.message : "Unable to load connected accounts.");
+      });
+    return () => { active = false; };
+  }, [workspaceId]);
+
+  async function connectInstagram() {
+    if (!workspaceId) return;
+    setConnecting(true);
+    setError("");
+    setNotice("");
+    try {
+      const result = await apiRequest<{ authorization_url: string }>(
+        "/integrations/instagram/connect?workspace_id=" + encodeURIComponent(workspaceId),
+      );
+      window.location.assign(result.authorization_url);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to start Instagram authorization.");
+      setConnecting(false);
+    }
+  }
+
+  if (loading) return <main className="grid min-h-screen place-items-center text-sm text-slate-500">Loading connected accounts…</main>;
+
+  return (
+    <main className="min-h-screen bg-[var(--background)] px-4 py-8 md:px-8">
+      <div className="mx-auto max-w-5xl">
+        <header className="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <Link href="/" className="text-sm font-medium text-violet-600 hover:text-violet-800">← Back to dashboard</Link>
+            <p className="mt-5 text-xs font-bold uppercase tracking-[.18em] text-violet-600">Publishing setup</p>
+            <h1 className="mt-2 text-3xl font-semibold tracking-tight">Social accounts</h1>
+            <p className="mt-2 text-sm text-slate-500">Connect professional accounts to prepare platform-specific publishing.</p>
+          </div>
+          <label className="grid min-w-52 gap-2 text-xs font-semibold text-slate-600">
+            Workspace
+            <select aria-label="Select workspace" value={workspaceId} onChange={(event) => setWorkspaceId(event.target.value)} className="h-11 rounded-xl border border-slate-200 bg-white px-3 text-sm font-normal">
+              {workspaces.map((workspace) => <option key={workspace.id} value={workspace.id}>{workspace.name}</option>)}
+            </select>
+          </label>
+        </header>
+
+        {error && <p role="alert" className="mt-6 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
+        {notice && <p role="status" className="mt-6 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">{notice}</p>}
+
+        <section className="mt-8 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <h2 className="font-semibold">Connect a platform</h2>
+              <p className="mt-1 text-sm text-slate-500">Authorization is handled by the official platform login flow.</p>
+            </div>
+            <button type="button" onClick={connectInstagram} disabled={!workspaceId || connecting} className="rounded-xl bg-gradient-to-r from-fuchsia-600 to-orange-500 px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50">
+              {connecting ? "Redirecting…" : "Connect Instagram"}
+            </button>
+          </div>
+          <p className="mt-5 rounded-xl bg-violet-50 p-4 text-xs leading-5 text-violet-800">
+            Instagram professional accounts are required for API publishing. Your Meta app must have Instagram Login configured and the required permissions approved for the accounts you intend to connect.
+          </p>
+        </section>
+
+        <section className="mt-6 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+          <div className="flex items-center justify-between gap-3">
+            <div><h2 className="font-semibold">Connected accounts</h2><p className="mt-1 text-xs text-slate-500">{accounts.length} account{accounts.length === 1 ? "" : "s"} in this workspace</p></div>
+            <span className="text-xl text-violet-500">◎</span>
+          </div>
+          {accounts.length === 0 ? (
+            <div className="mt-5 rounded-xl border border-dashed border-slate-200 px-4 py-12 text-center">
+              <p className="text-sm font-medium text-slate-600">No social accounts connected</p>
+              <p className="mt-2 text-xs text-slate-400">Connect Instagram to get started.</p>
+            </div>
+          ) : (
+            <div className="mt-4 divide-y divide-slate-100">
+              {accounts.map((account) => (
+                <article key={account.id} className="flex flex-wrap items-center justify-between gap-3 py-4">
+                  <div>
+                    <p className="text-sm font-semibold text-slate-800">{account.account_name}</p>
+                    <p className="mt-1 text-xs capitalize text-slate-500">{account.platform} · {account.status}</p>
+                  </div>
+                  <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-700">Connected</span>
+                </article>
+              ))}
+            </div>
+          )}
+        </section>
+      </div>
+    </main>
+  );
+}
