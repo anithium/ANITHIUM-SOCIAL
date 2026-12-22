@@ -1,7 +1,7 @@
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -32,7 +32,7 @@ async def get_membership(
 
 
 class WorkspaceMemberAddRequest(BaseModel):
-    email: EmailStr
+    email: str = Field(min_length=3, max_length=320)
     role: str = Field(default="editor", pattern="^(editor|approver|viewer)$")
 
 
