@@ -1,6 +1,7 @@
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, status
+from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -28,6 +29,80 @@ async def get_membership(
         # Do not reveal whether a workspace owned by another user exists.
         raise HTTPException(status_code=404, detail="Workspace not found")
     return membership
+
+
+class WorkspaceMemberAddRequest(BaseModel):
+    email: EmailStr
+    role: str = Field(default="editor", pattern="^(editor|approver|viewer)$")
+
+
+@router.get("/{workspace_id}/members")
+async def list_workspace_members(
+    workspace_id: UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> list[dict[str, str]]:
+    await get_membership(workspace_id, user.id, db)
+    result = await db.execute(
+        select(WorkspaceMember, User)
+        .join(User, User.id == WorkspaceMember.user_id)
+        .where(WorkspaceMember.workspace_id == workspace_id)
+        .order_by(WorkspaceMember.created_at.asc())
+    )
+    return [
+        {"id": str(member.id), "user_id": str(member.user_id), "email": member_user.email,
+         "full_name": member_user.full_name or "", "role": member.role}
+        for member, member_user in result.all()
+    ]
+
+
+@router.post("/{workspace_id}/members", status_code=status.HTTP_201_CREATED)
+async def add_workspace_member(
+    workspace_id: UUID,
+    payload: WorkspaceMemberAddRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, str]:
+    membership = await get_membership(workspace_id, user.id, db)
+    if membership.role != "owner":
+        raise HTTPException(status_code=403, detail="Only workspace owners can manage members")
+    target_result = await db.execute(select(User).where(User.email == payload.email.lower()))
+    target = target_result.scalar_one_or_none()
+    if target is None:
+        raise HTTPException(status_code=404, detail="This user must create an Anithium Social account before being added")
+    existing = await db.execute(select(WorkspaceMember).where(
+        WorkspaceMember.workspace_id == workspace_id, WorkspaceMember.user_id == target.id
+    ))
+    if existing.scalar_one_or_none() is not None:
+        raise HTTPException(status_code=409, detail="This user is already a workspace member")
+    member = WorkspaceMember(workspace_id=workspace_id, user_id=target.id, role=payload.role)
+    db.add(member)
+    await db.commit()
+    await db.refresh(member)
+    return {"id": str(member.id), "user_id": str(target.id), "email": target.email, "role": member.role}
+
+
+@router.delete("/{workspace_id}/members/{member_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def remove_workspace_member(
+    workspace_id: UUID,
+    member_id: UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    membership = await get_membership(workspace_id, user.id, db)
+    if membership.role != "owner":
+        raise HTTPException(status_code=403, detail="Only workspace owners can manage members")
+    result = await db.execute(select(WorkspaceMember).where(
+        WorkspaceMember.id == member_id, WorkspaceMember.workspace_id == workspace_id
+    ))
+    target = result.scalar_one_or_none()
+    if target is None:
+        raise HTTPException(status_code=404, detail="Workspace member not found")
+    if target.role == "owner":
+        raise HTTPException(status_code=409, detail="The workspace owner cannot be removed")
+    await db.delete(target)
+    await db.commit()
+    return None
 
 
 @router.get("", response_model=list[WorkspaceResponse])
