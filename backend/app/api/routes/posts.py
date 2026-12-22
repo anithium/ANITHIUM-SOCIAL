@@ -9,7 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, require_workspace_member
-from app.db.models import MediaAsset, Post, PostMedia, PostVariant, PublishingJob, SocialAccount, User
+from app.db.models import MediaAsset, Notification, Post, PostMedia, PostVariant, PublishingJob, SocialAccount, User
 from app.db.session import get_db
 from app.core.config import settings
 from app.core.security import decrypt_secret
@@ -74,6 +74,67 @@ async def get_workspace_post(
     if post is None:
         raise HTTPException(status_code=404, detail="Post not found")
     return post
+
+
+class ReviewDecisionRequest(BaseModel):
+    comment: str = Field(default="", max_length=500)
+
+
+@router.post("/{post_id}/submit-for-approval")
+async def submit_post_for_approval(
+    workspace_id: UUID, post_id: UUID,
+    user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db),
+) -> dict[str, str]:
+    await require_workspace_member(workspace_id, user, db)
+    post = await get_workspace_post(workspace_id, post_id, db)
+    if post.status != "draft":
+        raise HTTPException(status_code=409, detail="Only draft posts can be submitted for approval")
+    if post.approval_status == "pending":
+        raise HTTPException(status_code=409, detail="This post is already awaiting approval")
+    post.approval_status = "pending"
+    post.submitted_at = datetime.now(timezone.utc)
+    post.reviewed_by = None
+    post.reviewed_at = None
+    post.review_comment = None
+    db.add(Notification(user_id=post.created_by, workspace_id=workspace_id, post_id=post.id, event_type="approval_pending", title="Post submitted for approval", message="Your post is waiting for a workspace approver."))
+    await db.commit()
+    return {"status": "pending", "post_id": str(post.id)}
+
+
+async def decide_post_review(
+    workspace_id: UUID, post_id: UUID, user: User, db: AsyncSession,
+    approved: bool, comment: str = "",
+) -> dict[str, str]:
+    membership = await require_workspace_member(workspace_id, user, db)
+    if membership.role not in {"owner", "approver"}:
+        raise HTTPException(status_code=403, detail="Only workspace owners and approvers can review posts")
+    post = await get_workspace_post(workspace_id, post_id, db)
+    if post.status != "draft" or post.approval_status != "pending":
+        raise HTTPException(status_code=409, detail="Only pending draft submissions can be reviewed")
+    post.approval_status = "approved" if approved else "rejected"
+    post.reviewed_by = user.id
+    post.reviewed_at = datetime.now(timezone.utc)
+    post.review_comment = comment.strip() or None
+    message = comment.strip() or ("Your post is approved and ready to schedule." if approved else "Your post was rejected. Please review and update it.")
+    db.add(Notification(user_id=post.created_by, workspace_id=workspace_id, post_id=post.id, event_type=post.approval_status, title="Post approved" if approved else "Post needs changes", message=message[:500]))
+    await db.commit()
+    return {"status": post.approval_status, "post_id": str(post.id)}
+
+
+@router.post("/{post_id}/approve")
+async def approve_post(
+    workspace_id: UUID, post_id: UUID, payload: ReviewDecisionRequest,
+    user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db),
+) -> dict[str, str]:
+    return await decide_post_review(workspace_id, post_id, user, db, True, payload.comment)
+
+
+@router.post("/{post_id}/reject")
+async def reject_post(
+    workspace_id: UUID, post_id: UUID, payload: ReviewDecisionRequest,
+    user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db),
+) -> dict[str, str]:
+    return await decide_post_review(workspace_id, post_id, user, db, False, payload.comment)
 
 
 @router.get("", response_model=list[PostResponse])
@@ -512,6 +573,8 @@ async def publish_post_now(
     post = await get_workspace_post(workspace_id, post_id, db)
     if post.status not in {"draft", "scheduled"}:
         raise HTTPException(status_code=409, detail="Only draft or scheduled posts can be published")
+    if post.approval_status in {"pending", "rejected"}:
+        raise HTTPException(status_code=409, detail="This post must be approved before publishing")
 
     variants_result = await db.execute(
         select(PostVariant, SocialAccount)
@@ -683,6 +746,8 @@ async def schedule_post(
     post = await get_workspace_post(workspace_id, post_id, db)
     if post.status != "draft":
         raise HTTPException(status_code=409, detail="Only draft posts can be scheduled")
+    if post.approval_status in {"pending", "rejected"}:
+        raise HTTPException(status_code=409, detail="This post must be approved before scheduling")
     if payload.scheduled_at.tzinfo is None or payload.scheduled_at.utcoffset() is None:
         raise HTTPException(status_code=422, detail="scheduled_at must include a timezone offset")
     scheduled_at = payload.scheduled_at.astimezone(timezone.utc)
