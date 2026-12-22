@@ -7,7 +7,7 @@ import Link from "next/link";
 import { apiRequest } from "@/lib/api";
 import type { User, Workspace } from "@/lib/api";
 
-const navigation = ["Overview", "Calendar", "Create post", "Published", "Drafts", "Media library"];
+const navigation = ["Overview", "Analytics", "Calendar", "Create post", "Published", "Drafts", "Media library"];
 
 function MetricCard({ label, value, hint }: { label: string; value: string; hint: string }) {
   return <div className="metric-card">
@@ -103,12 +103,14 @@ export default function Home() {
         <Link key={item} href="/create" className="nav-item"><span className="nav-dot">＋</span>{item}</Link>
       ) : item === "Published" ? (
         <Link key={item} href="/published" className="nav-item"><span className="nav-dot">↗</span>{item}</Link>
+      ) : item === "Analytics" ? (
+        <Link key={item} href="/analytics" className="nav-item"><span className="nav-dot">▥</span>{item}</Link>
       ) : item === "Calendar" ? (
         <Link key={item} href="/calendar" className="nav-item"><span className="nav-dot">▦</span>{item}</Link>
       ) : item === "Media library" ? (
         <Link key={item} href="/media" className="nav-item"><span className="nav-dot">▧</span>{item}</Link>
       ) : (
-        <div key={item} className={`nav-item ${index === 0 ? "nav-item-active" : ""}`}><span className="nav-dot">{["◫", "▦", "＋", "↗", "▤", "▧"][index]}</span>{item}{index === 0 && <span className="ml-auto size-1.5 rounded-full bg-violet-600" />}</div>
+        <div key={item} className={`nav-item ${index === 0 ? "nav-item-active" : ""}`}><span className="nav-dot">{["◫", "▥", "▦", "＋", "↗", "▤", "▧"][index]}</span>{item}{index === 0 && <span className="ml-auto size-1.5 rounded-full bg-violet-600" />}</div>
       ))}</nav>
       <p className="section-label mt-8">CHANNELS</p>
       <div className="space-y-4 px-3 text-sm"><Link href="/accounts" className="flex items-center gap-2 hover:text-violet-600"><span className="size-2 rounded-full bg-fuchsia-500" /> Social accounts <span className="ml-auto text-xs text-violet-600">Manage</span></Link><p className="text-slate-400">Facebook <span className="float-right text-xs">Soon</span></p><p className="text-slate-400">LinkedIn <span className="float-right text-xs">Soon</span></p><p className="text-slate-400">X <span className="float-right text-xs">Soon</span></p></div>
