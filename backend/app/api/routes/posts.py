@@ -156,6 +156,60 @@ async def list_publishing_history(
         for job, variant, post, account in result.all()
     ]
 
+@router.post("/publishing-history/{job_id}/retry")
+async def retry_failed_publishing_job(
+    workspace_id: UUID,
+    job_id: UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, object]:
+    """Queue a definite failed job for one manual retry; unknown outcomes stay blocked."""
+    await require_workspace_member(workspace_id, user, db)
+    result = await db.execute(
+        select(PublishingJob, PostVariant, Post, SocialAccount)
+        .join(PostVariant, PostVariant.id == PublishingJob.post_variant_id)
+        .join(Post, Post.id == PostVariant.post_id)
+        .join(SocialAccount, SocialAccount.id == PostVariant.social_account_id)
+        .where(
+            PublishingJob.id == job_id,
+            Post.workspace_id == workspace_id,
+            SocialAccount.workspace_id == workspace_id,
+        )
+        .with_for_update(of=PublishingJob)
+    )
+    row = result.one_or_none()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Publishing job not found")
+    job, variant, post, account = row
+    if job.status != "failed" or post.status != "failed" or variant.status != "failed":
+        raise HTTPException(status_code=409, detail="Only confirmed failed jobs can be retried. Unknown publishing outcomes must be checked on Instagram first.")
+    if account.status != "active" or account.platform != "instagram":
+        raise HTTPException(status_code=409, detail="Reconnect the Instagram account before retrying")
+    active_result = await db.execute(
+        select(PublishingJob.id).where(
+            PublishingJob.post_variant_id == variant.id,
+            PublishingJob.id != job.id,
+            PublishingJob.status.in_({"scheduled", "processing"}),
+        ).limit(1)
+    )
+    if active_result.scalar_one_or_none() is not None:
+        raise HTTPException(status_code=409, detail="Another publishing job is already active for this post")
+
+    retry_at = datetime.now(timezone.utc)
+    job.status = "scheduled"
+    job.scheduled_at = retry_at
+    job.started_at = None
+    job.finished_at = None
+    job.attempts = 0
+    job.last_error = None
+    job.provider_post_id = None
+    job.max_attempts = max(job.max_attempts, 3)
+    post.status = "scheduled"
+    post.scheduled_at = retry_at
+    variant.status = "scheduled"
+    await db.commit()
+    return {"status": "scheduled", "job_id": str(job.id), "post_id": str(post.id), "scheduled_at": retry_at.isoformat()}
+
 @router.get("/{post_id}", response_model=PostResponse)
 async def get_post(
     workspace_id: UUID,
