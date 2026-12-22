@@ -12,6 +12,7 @@ def production_settings(**overrides: object) -> Settings:
         "app_encryption_key": Fernet.generate_key().decode(),
         "auth_cookie_secure": True,
         "frontend_url": "https://app.example.com",
+        "public_api_base_url": "https://api.example.com",
         "api_cors_origins": "https://app.example.com",
         "database_url": "postgresql+asyncpg://app:unique-production-password@db:5432/anithium",
         "_env_file": None,
@@ -40,10 +41,16 @@ def test_production_rejects_http_frontend() -> None:
         production_settings(frontend_url="http://app.example.com")
 
 
+def test_production_rejects_http_public_api_url() -> None:
+    with pytest.raises(ValidationError, match="PUBLIC_API_BASE_URL"):
+        production_settings(public_api_base_url="http://api.example.com")
+
+
 def test_production_accepts_secure_configuration() -> None:
     settings = production_settings()
     assert settings.auth_cookie_secure is True
     assert settings.frontend_url == "https://app.example.com"
+    assert settings.public_api_base_url == "https://api.example.com"
 
 
 def test_database_pool_limits_are_validated() -> None:
