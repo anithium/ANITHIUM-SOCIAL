@@ -1,4 +1,5 @@
 from functools import lru_cache
+import re
 
 from cryptography.fernet import Fernet
 from pydantic import model_validator
@@ -53,6 +54,11 @@ class Settings(BaseSettings):
                 raise ValueError("APP_ENCRYPTION_KEY must be a valid Fernet key") from exc
             if self.frontend_url not in self.cors_origins:
                 raise ValueError("API_CORS_ORIGINS must include the exact FRONTEND_URL")
+
+        if not re.fullmatch(r"v\d+\.\d+", self.meta_graph_api_version):
+            raise ValueError("META_GRAPH_API_VERSION must use the format vNN.NN")
+        if self.meta_login_config_id and not self.meta_login_config_id.isdigit():
+            raise ValueError("META_LOGIN_CONFIG_ID must contain digits only")
 
         if self.media_max_file_size_bytes < 1_048_576 or self.media_max_file_size_bytes > 524_288_000:
             raise ValueError("MEDIA_MAX_FILE_SIZE_BYTES must be between 1 MiB and 500 MiB")
