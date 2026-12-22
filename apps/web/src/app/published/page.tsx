@@ -1,0 +1,106 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import { apiRequest } from "@/lib/api";
+import type { Workspace } from "@/lib/api";
+
+type PublishingRecord = {
+  id: string;
+  post_id: string;
+  caption: string;
+  platform: string;
+  account_name: string;
+  status: string;
+  scheduled_at: string;
+  attempts: number;
+  max_attempts: number;
+  provider_post_id: string | null;
+  last_error: string | null;
+  started_at: string | null;
+  finished_at: string | null;
+  created_at: string;
+};
+
+const statusStyle: Record<string, string> = {
+  scheduled: "bg-amber-50 text-amber-700",
+  processing: "bg-blue-50 text-blue-700",
+  published: "bg-emerald-50 text-emerald-700",
+  failed: "bg-red-50 text-red-700",
+  unknown: "bg-orange-50 text-orange-700",
+  cancelled: "bg-slate-100 text-slate-600",
+};
+
+export default function PublishedPage() {
+  const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
+  const [workspaceId, setWorkspaceId] = useState("");
+  const [records, setRecords] = useState<PublishingRecord[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    apiRequest<Workspace[]>("/workspaces")
+      .then((items) => {
+        if (!active) return;
+        setWorkspaces(items);
+        setWorkspaceId(items[0]?.id || "");
+      })
+      .catch((err: unknown) => { if (active) setError(err instanceof Error ? err.message : "Unable to load workspaces."); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    if (!workspaceId) return;
+    let active = true;
+    apiRequest<PublishingRecord[]>(`/workspaces/${workspaceId}/posts/publishing-history?limit=100`)
+      .then((items) => { if (active) setRecords(items); })
+      .catch((err: unknown) => { if (active) setError(err instanceof Error ? err.message : "Unable to load publishing history."); });
+    return () => { active = false; };
+  }, [workspaceId]);
+
+  if (loading) return <main className="grid min-h-screen place-items-center text-sm text-slate-500">Loading publishing history…</main>;
+
+  return (
+    <main className="min-h-screen bg-[var(--background)] px-4 py-8 md:px-8">
+      <div className="mx-auto max-w-5xl">
+        <header className="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <Link href="/" className="text-sm font-medium text-violet-600 hover:text-violet-800">← Back to dashboard</Link>
+            <p className="mt-5 text-xs font-bold uppercase tracking-[.18em] text-violet-600">Publishing activity</p>
+            <h1 className="mt-2 text-3xl font-semibold tracking-tight">Publishing history</h1>
+            <p className="mt-2 text-sm text-slate-500">Track scheduled jobs, successful posts and publishing errors.</p>
+          </div>
+          <label className="grid min-w-52 gap-2 text-xs font-semibold text-slate-600">Workspace
+            <select value={workspaceId} onChange={(event) => setWorkspaceId(event.target.value)} className="h-11 rounded-xl border border-slate-200 bg-white px-3 text-sm font-normal">
+              {workspaces.map((workspace) => <option key={workspace.id} value={workspace.id}>{workspace.name}</option>)}
+            </select>
+          </label>
+        </header>
+        {error && <p className="mt-6 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700" role="alert">{error}</p>}
+        <section className="mt-8 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm md:p-7">
+          <div className="flex items-center justify-between gap-3"><div><h2 className="font-semibold">Publishing jobs</h2><p className="mt-1 text-xs text-slate-500">{records.length} recent jobs</p></div><Link href="/calendar" className="text-xs font-semibold text-violet-600 hover:text-violet-800">Open calendar →</Link></div>
+          <div className="mt-5 space-y-3">
+            {records.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-slate-200 px-4 py-12 text-center"><p className="text-sm font-medium text-slate-600">No publishing activity yet</p><p className="mt-2 text-xs text-slate-400">Scheduled posts will appear here, including their final status.</p></div>
+            ) : records.map((record) => (
+              <article key={record.id} className="rounded-xl border border-slate-100 p-4">
+                <div className="flex flex-wrap items-center justify-between gap-3"><p className="text-sm font-semibold text-slate-800">{record.account_name} · {record.platform}</p><span className={`rounded-full px-3 py-1 text-xs font-medium ${statusStyle[record.status] || "bg-slate-100 text-slate-600"}`}>{record.status}</span></div>
+                <p className="mt-3 whitespace-pre-wrap break-words text-sm text-slate-700">{record.caption || "Untitled post"}</p>
+                <div className="mt-3 grid gap-2 text-xs text-slate-500 sm:grid-cols-2">
+                  <p>Scheduled: {new Date(record.scheduled_at).toLocaleString()}</p>
+                  <p>Attempts: {record.attempts} / {record.max_attempts}</p>
+                  {record.finished_at && <p>Finished: {new Date(record.finished_at).toLocaleString()}</p>}
+                  {record.provider_post_id && <p className="break-all">Instagram media ID: {record.provider_post_id}</p>}
+                </div>
+                {record.last_error && <p className="mt-3 rounded-lg border border-red-100 bg-red-50 p-3 text-xs text-red-700">{record.last_error}</p>}
+                {record.status === "unknown" && <p className="mt-2 text-xs font-medium text-orange-700">Check Instagram before attempting another publish to avoid duplicates.</p>}
+              </article>
+            ))}
+          </div>
+        </section>
+      </div>
+    </main>
+  );
+}
