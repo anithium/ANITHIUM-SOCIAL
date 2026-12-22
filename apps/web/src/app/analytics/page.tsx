@@ -12,6 +12,11 @@ type AccountAnalytics = {
   jobs: Record<string, number>;
 };
 
+type SocialAccount = { id: string; platform: string; account_name: string; status: string; scopes: string[] };
+type InsightValue = { value?: number | string | Record<string, unknown>; end_time?: string };
+type InsightMetric = { name: string; title?: string; description?: string; period: string; values: InsightValue[] };
+type InstagramInsights = { account_id: string; account_name: string; period: string; metrics: InsightMetric[]; source: string };
+
 type AnalyticsOverview = {
   range: { since: string | null; until: string | null; timezone: string };
   posts: { total: number; draft: number; scheduled: number; published: number; failed: number; unknown: number };
@@ -56,6 +61,11 @@ export default function AnalyticsPage() {
   const [data, setData] = useState<AnalyticsOverview | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [socialAccounts, setSocialAccounts] = useState<SocialAccount[]>([]);
+  const [selectedAccountId, setSelectedAccountId] = useState("");
+  const [insights, setInsights] = useState<InstagramInsights | null>(null);
+  const [insightsLoading, setInsightsLoading] = useState(false);
+  const [insightsError, setInsightsError] = useState("");
 
   useEffect(() => {
     let active = true;
@@ -87,6 +97,55 @@ export default function AnalyticsPage() {
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [workspaceId, since, until]);
+
+  useEffect(() => {
+    if (!workspaceId) return;
+    let active = true;
+    apiRequest<SocialAccount[]>(`/workspaces/${workspaceId}/social-accounts`)
+      .then((items) => {
+        if (!active) return;
+        const instagramAccounts = items.filter((item) => item.platform === "instagram" && item.status === "active");
+        setSocialAccounts(instagramAccounts);
+        setSelectedAccountId((current) => instagramAccounts.some((item) => item.id === current) ? current : (instagramAccounts[0]?.id || ""));
+        setInsights(null);
+        setInsightsError("");
+      })
+      .catch((err: unknown) => {
+        if (active) setInsightsError(err instanceof Error ? err.message : "Unable to load connected accounts.");
+      });
+    return () => { active = false; };
+  }, [workspaceId]);
+
+  useEffect(() => {
+    if (!workspaceId || !selectedAccountId) {
+      setInsights(null);
+      return;
+    }
+    let active = true;
+    setInsightsLoading(true);
+    setInsightsError("");
+    const params = new URLSearchParams({ period: "day" });
+    if (since) params.set("since", since);
+    if (until) params.set("until", until);
+    apiRequest<InstagramInsights>(`/workspaces/${workspaceId}/analytics/instagram/${selectedAccountId}?${params.toString()}`)
+      .then((result) => { if (active) setInsights(result); })
+      .catch((err: unknown) => {
+        if (active) {
+          setInsights(null);
+          setInsightsError(err instanceof Error ? err.message : "Unable to load Instagram insights.");
+        }
+      })
+      .finally(() => { if (active) setInsightsLoading(false); });
+    return () => { active = false; };
+  }, [workspaceId, selectedAccountId, since, until]);
+
+  const insightMetricValue = (name: string): string => {
+    const metric = insights?.metrics.find((item) => item.name === name);
+    const latest = metric?.values?.[metric.values.length - 1]?.value;
+    if (typeof latest === "number") return latest.toLocaleString();
+    if (typeof latest === "string") return latest;
+    return "—";
+  };
 
   const maxJobs = useMemo(
     () => Math.max(1, ...(data ? jobStatuses.map((item) => data.publishing[item.key as keyof typeof data.publishing] as number) : [1])),
@@ -172,9 +231,34 @@ export default function AnalyticsPage() {
               </section>
             </div>
 
-            <section className="mt-5 rounded-2xl border border-amber-200 bg-amber-50 p-5">
-              <h2 className="text-sm font-semibold text-amber-900">Instagram audience insights are not connected yet</h2>
-              <p className="mt-1 text-sm leading-6 text-amber-800">{data.external_insights.reason} Reach, impressions, follower growth and engagement from Instagram will appear only after the required Meta permission and metrics sync are implemented.</p>
+            <section className="mt-5 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+              <div className="flex flex-wrap items-end justify-between gap-3">
+                <div>
+                  <h2 className="font-semibold text-slate-900">Instagram audience insights</h2>
+                  <p className="mt-1 text-xs text-slate-500">Live account metrics returned by the official Meta Graph API.</p>
+                </div>
+                {socialAccounts.length > 0 && (
+                  <label className="grid gap-1.5 text-xs font-semibold text-slate-600">Instagram account
+                    <select value={selectedAccountId} onChange={(event) => setSelectedAccountId(event.target.value)} className="h-10 min-w-48 rounded-lg border border-slate-200 bg-white px-3 text-sm font-normal">
+                      {socialAccounts.map((account) => <option key={account.id} value={account.id}>{account.account_name}</option>)}
+                    </select>
+                  </label>
+                )}
+              </div>
+              {insightsError && <p role="alert" className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">{insightsError} If permission is missing, update the Meta Unified Login configuration to include instagram_manage_insights, then reconnect the account.</p>}
+              {!selectedAccountId && <p className="mt-5 text-sm text-slate-500">Connect an active Instagram professional account to load live insights.</p>}
+              {insightsLoading && <p className="mt-5 text-sm text-slate-500">Fetching metrics from Meta…</p>}
+              {insights && (
+                <>
+                  <div className="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                    <Metric label="Reach" value={insightMetricValue("reach")} note="Latest daily value from Meta" />
+                    <Metric label="Profile views" value={insightMetricValue("profile_views")} note="Latest daily value from Meta" />
+                    <Metric label="Total interactions" value={insightMetricValue("total_interactions")} note="Latest daily value from Meta" />
+                    <Metric label="Followers" value={insightMetricValue("follower_count")} note="Latest daily value from Meta" />
+                  </div>
+                  <p className="mt-3 text-right text-[11px] text-slate-400">Source: {insights.source} · Daily period · Values are not estimated.</p>
+                </>
+              )}
             </section>
           </>
         )}
