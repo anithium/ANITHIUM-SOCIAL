@@ -17,6 +17,18 @@ from app.schemas.posts import PostCreateRequest, PostResponse, PostUpdateRequest
 router = APIRouter(prefix="/workspaces/{workspace_id}/posts", tags=["posts"])
 
 
+async def _meta_response_json(response: httpx.Response, operation: str) -> dict[str, object]:
+    if response.is_error:
+        raise HTTPException(status_code=502, detail=f"Meta {operation} failed.")
+    try:
+        payload = response.json()
+    except ValueError:
+        raise HTTPException(status_code=502, detail=f"Meta returned an invalid response during {operation}.") from None
+    if not isinstance(payload, dict) or "error" in payload:
+        raise HTTPException(status_code=502, detail=f"Meta {operation} failed.")
+    return payload
+
+
 async def get_workspace_post(
     workspace_id: UUID,
     post_id: UUID,
@@ -437,7 +449,7 @@ async def publish_post_now(
                     "access_token": access_token,
                 },
             )
-            container_data = await _response_json(container_response, "media container creation")
+            container_data = await _meta_response_json(container_response, "media container creation")
             creation_id = container_data.get("id")
             if not isinstance(creation_id, str) or not creation_id:
                 raise HTTPException(status_code=502, detail="Meta did not return a media container ID.")
@@ -449,7 +461,7 @@ async def publish_post_now(
                     "access_token": access_token,
                 },
             )
-            publish_data = await _response_json(publish_response, "media publishing")
+            publish_data = await _meta_response_json(publish_response, "media publishing")
             provider_post_id = publish_data.get("id")
             if not isinstance(provider_post_id, str) or not provider_post_id:
                 raise HTTPException(status_code=502, detail="Meta did not confirm the published media ID.")
