@@ -49,7 +49,7 @@ export default function CreatePostPage() {
       apiRequest<Post[]>(`/workspaces/${workspaceId}/posts?limit=50`),
       apiRequest<MediaAsset[]>(`/workspaces/${workspaceId}/media?limit=100`),
       apiRequest<SocialAccount[]>(`/workspaces/${workspaceId}/social-accounts`),
-    ]).then(([items, assets]) => {
+    ]).then(([items, assets, accounts]) => {
       if (!active) return;
       setPosts(items);
       setMedia(assets);
