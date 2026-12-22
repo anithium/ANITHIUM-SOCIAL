@@ -1,0 +1,106 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useMemo, useState } from "react";
+import { apiRequest } from "@/lib/api";
+import type { Post, Workspace } from "@/lib/api";
+
+const statusStyles: Record<string, string> = {
+  draft: "bg-slate-100 text-slate-600",
+  scheduled: "bg-amber-50 text-amber-700",
+  published: "bg-emerald-50 text-emerald-700",
+  failed: "bg-red-50 text-red-700",
+  unknown: "bg-orange-50 text-orange-700",
+};
+
+export default function CalendarPage() {
+  const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
+  const [workspaceId, setWorkspaceId] = useState("");
+  const [posts, setPosts] = useState<Post[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    apiRequest<Workspace[]>("/workspaces")
+      .then((items) => {
+        if (!active) return;
+        setWorkspaces(items);
+        setWorkspaceId(items[0]?.id || "");
+      })
+      .catch((err: unknown) => {
+        if (active) setError(err instanceof Error ? err.message : "Unable to load workspaces.");
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    if (!workspaceId) return;
+    let active = true;
+    apiRequest<Post[]>(`/workspaces/${workspaceId}/posts?limit=100`)
+      .then((items) => { if (active) setPosts(items); })
+      .catch((err: unknown) => { if (active) setError(err instanceof Error ? err.message : "Unable to load posts."); });
+    return () => { active = false; };
+  }, [workspaceId]);
+
+  const orderedPosts = useMemo(() => [...posts].sort((a, b) => {
+    const aDate = a.scheduled_at || a.published_at || a.updated_at;
+    const bDate = b.scheduled_at || b.published_at || b.updated_at;
+    return new Date(aDate).getTime() - new Date(bDate).getTime();
+  }), [posts]);
+
+  const scheduledCount = posts.filter((post) => post.status === "scheduled").length;
+  const publishedCount = posts.filter((post) => post.status === "published").length;
+
+  if (loading) return <main className="grid min-h-screen place-items-center text-sm text-slate-500">Loading content calendar…</main>;
+
+  return (
+    <main className="min-h-screen bg-[var(--background)] px-4 py-8 md:px-8">
+      <div className="mx-auto max-w-5xl">
+        <header className="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <Link href="/" className="text-sm font-medium text-violet-600 hover:text-violet-800">← Back to dashboard</Link>
+            <p className="mt-5 text-xs font-bold uppercase tracking-[.18em] text-violet-600">Publishing planner</p>
+            <h1 className="mt-2 text-3xl font-semibold tracking-tight">Content calendar</h1>
+            <p className="mt-2 text-sm text-slate-500">Review scheduled, published and draft content for your workspace.</p>
+          </div>
+          <label className="grid min-w-52 gap-2 text-xs font-semibold text-slate-600">Workspace
+            <select value={workspaceId} onChange={(event) => setWorkspaceId(event.target.value)} className="h-11 rounded-xl border border-slate-200 bg-white px-3 text-sm font-normal">
+              {workspaces.map((workspace) => <option key={workspace.id} value={workspace.id}>{workspace.name}</option>)}
+            </select>
+          </label>
+        </header>
+
+        {error && <p className="mt-6 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700" role="alert">{error}</p>}
+
+        <div className="mt-8 grid gap-4 sm:grid-cols-3">
+          <div className="rounded-2xl border border-slate-200 bg-white p-5"><p className="text-sm text-slate-500">All posts</p><p className="mt-2 text-3xl font-semibold">{posts.length}</p></div>
+          <div className="rounded-2xl border border-slate-200 bg-white p-5"><p className="text-sm text-slate-500">Scheduled</p><p className="mt-2 text-3xl font-semibold">{scheduledCount}</p></div>
+          <div className="rounded-2xl border border-slate-200 bg-white p-5"><p className="text-sm text-slate-500">Published</p><p className="mt-2 text-3xl font-semibold">{publishedCount}</p></div>
+        </div>
+
+        <section className="mt-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm md:p-7">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div><h2 className="font-semibold">Publishing timeline</h2><p className="mt-1 text-xs text-slate-500">Times are displayed in your browser's local timezone.</p></div>
+            <Link href="/create" className="rounded-xl bg-violet-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-violet-700">Create post</Link>
+          </div>
+          <div className="mt-5 space-y-3">
+            {orderedPosts.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-slate-200 px-4 py-12 text-center"><p className="text-sm font-medium text-slate-600">No content yet</p><p className="mt-2 text-xs text-slate-400">Create a post and schedule it to see it here.</p></div>
+            ) : orderedPosts.map((post) => {
+              const date = post.scheduled_at || post.published_at || post.updated_at;
+              return <article key={post.id} className="flex flex-col gap-3 rounded-xl border border-slate-100 p-4 sm:flex-row sm:items-center">
+                <div className="min-w-40"><p className="text-sm font-semibold text-slate-800">{new Date(date).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}</p><p className="mt-1 text-xs text-slate-500">{new Date(date).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}</p></div>
+                <p className="min-w-0 flex-1 whitespace-pre-wrap break-words text-sm text-slate-700">{post.caption || "Untitled post"}</p>
+                <span className={`w-fit rounded-full px-3 py-1 text-xs font-medium ${statusStyles[post.status] || statusStyles.draft}`}>{post.status}</span>
+              </article>;
+            })}
+          </div>
+        </section>
+      </div>
+    </main>
+  );
+}
