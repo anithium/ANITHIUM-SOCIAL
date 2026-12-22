@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta, timezone
+import hashlib
 from urllib.parse import urlencode
 from uuid import UUID
 
@@ -8,15 +9,17 @@ from fastapi.responses import RedirectResponse
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from redis.exceptions import RedisError
 
 from app.api.deps import get_current_user, require_workspace_member
 from app.core.config import settings
 from app.core.security import encrypt_secret
+from app.core.rate_limit import redis_client
 from app.db.models import SocialAccount, User
 from app.db.session import get_db
 
 router = APIRouter(prefix="/integrations/instagram", tags=["integrations"])
-_STATE_COOKIE = "anithium_ig_unified_state"
+_STATE_PREFIX = "anithium:oauth:instagram:state:"
 _REQUIRED_PERMISSIONS = ["instagram_basic", "instagram_content_publish"]
 
 
@@ -75,15 +78,13 @@ async def connect_instagram(
     state = _state_serializer().dumps(
         {"user_id": str(user.id), "workspace_id": str(workspace_id)}
     )
-    response.set_cookie(
-        key=_STATE_COOKIE,
-        value=state,
-        max_age=600,
-        httponly=True,
-        secure=settings.auth_cookie_secure,
-        samesite="lax",
-        path="/api/v1/integrations/instagram",
-    )
+    state_key = _STATE_PREFIX + hashlib.sha256(state.encode("utf-8")).hexdigest()
+    try:
+        stored = await redis_client.set(state_key, "1", ex=600, nx=True)
+    except RedisError as exc:
+        raise HTTPException(status_code=503, detail="OAuth state storage is temporarily unavailable.") from exc
+    if not stored:
+        raise HTTPException(status_code=503, detail="Unable to initialize OAuth securely. Please retry.")
     return {"authorization_url": _build_authorization_url(state)}
 
 
@@ -97,8 +98,7 @@ async def instagram_callback(
 ) -> RedirectResponse:
     if error:
         raise HTTPException(status_code=400, detail="Instagram authorization was not completed.")
-    cookie_state = request.cookies.get(_STATE_COOKIE)
-    if not code or not state or not cookie_state or state != cookie_state:
+    if not code or not state:
         raise HTTPException(status_code=400, detail="Invalid Instagram authorization state.")
 
     try:
@@ -107,6 +107,14 @@ async def instagram_callback(
         state_user_id = UUID(state_data["user_id"])
     except (BadSignature, SignatureExpired, KeyError, ValueError, TypeError):
         raise HTTPException(status_code=400, detail="Instagram authorization state is invalid or expired.") from None
+
+    state_key = _STATE_PREFIX + hashlib.sha256(state.encode("utf-8")).hexdigest()
+    try:
+        consumed = await redis_client.getdel(state_key)
+    except RedisError as exc:
+        raise HTTPException(status_code=503, detail="OAuth state verification is temporarily unavailable.") from exc
+    if consumed != "1":
+        raise HTTPException(status_code=400, detail="Instagram authorization state is invalid, expired, or already used.")
 
     user = await db.get(User, state_user_id)
     if user is None or not user.is_active:
@@ -210,12 +218,5 @@ async def instagram_callback(
     redirect = RedirectResponse(
         url=settings.frontend_url.rstrip("/") + "/accounts?connected=instagram",
         status_code=303,
-    )
-    redirect.delete_cookie(
-        key=_STATE_COOKIE,
-        path="/api/v1/integrations/instagram",
-        httponly=True,
-        secure=settings.auth_cookie_secure,
-        samesite="lax",
     )
     return redirect
