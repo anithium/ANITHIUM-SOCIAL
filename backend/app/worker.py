@@ -58,6 +58,7 @@ async def process_scheduled_posts(ctx: dict[str, Any]) -> dict[str, int]:
                 job.status = "published"
                 job.finished_at = datetime.now(timezone.utc)
                 job.last_error = None
+                await db.commit()
                 processed += 1
             except HTTPException as exc:
                 await db.rollback()
