@@ -9,6 +9,9 @@ import type { User, Workspace } from "@/lib/api";
 
 const navigation = ["Overview", "Analytics", "Calendar", "Create post", "Published", "Drafts", "Media library"];
 
+type NotificationItem = { id: string; event_type: string; title: string; message: string; read_at: string | null; created_at: string };
+type NotificationResponse = { items: NotificationItem[]; unread_count: number };
+
 function MetricCard({ label, value, hint }: { label: string; value: string; hint: string }) {
   return <div className="metric-card">
     <p className="text-sm text-[var(--muted)]">{label}</p>
@@ -27,6 +30,10 @@ export default function Home() {
   const [newWorkspaceName, setNewWorkspaceName] = useState("");
   const [workspaceSaving, setWorkspaceSaving] = useState(false);
   const [workspaceError, setWorkspaceError] = useState("");
+  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [unreadCount, setUnreadCount] = useState(0);
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [notificationBusy, setNotificationBusy] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -50,6 +57,35 @@ export default function Home() {
     void loadDashboard();
     return () => { active = false; };
   }, [router]);
+
+  useEffect(() => {
+    if (!activeWorkspaceId) return;
+    let active = true;
+    apiRequest<NotificationResponse>(`/workspaces/${activeWorkspaceId}/notifications`)
+      .then((data) => { if (active) { setNotifications(data.items); setUnreadCount(data.unread_count); } })
+      .catch(() => { if (active) { setNotifications([]); setUnreadCount(0); } });
+    return () => { active = false; };
+  }, [activeWorkspaceId]);
+
+  async function markNotificationRead(id: string) {
+    if (!activeWorkspaceId) return;
+    setNotificationBusy(true);
+    try {
+      await apiRequest(`/workspaces/${activeWorkspaceId}/notifications/${id}/read`, { method: "POST" });
+      setNotifications((items) => items.map((item) => item.id === id ? { ...item, read_at: new Date().toISOString() } : item));
+      setUnreadCount((count) => Math.max(0, count - 1));
+    } finally { setNotificationBusy(false); }
+  }
+
+  async function markAllNotificationsRead() {
+    if (!activeWorkspaceId || unreadCount === 0) return;
+    setNotificationBusy(true);
+    try {
+      await apiRequest(`/workspaces/${activeWorkspaceId}/notifications/read-all`, { method: "POST" });
+      setNotifications((items) => items.map((item) => ({ ...item, read_at: item.read_at || new Date().toISOString() })));
+      setUnreadCount(0);
+    } finally { setNotificationBusy(false); }
+  }
 
   async function handleLogout() {
     setLoggingOut(true);
@@ -119,7 +155,20 @@ export default function Home() {
     <section className="min-w-0 flex-1 p-5 md:p-9">
       <header className="flex flex-wrap items-center justify-between gap-4">
         <div><p className="text-sm text-[var(--muted)]">Workspace overview</p><h1 className="mt-1 text-2xl font-semibold tracking-tight md:text-3xl">Good to see you, {(user.full_name || "there").split(" ")[0]}.</h1><p className="mt-2 text-sm text-[var(--muted)]">Here’s what’s happening with your social content.</p></div>
-        <span className="status-pill">● Setup in progress</span>
+        <div className="relative flex items-center gap-3">
+          <button type="button" className="icon-button relative" aria-label={`Notifications, ${unreadCount} unread`} onClick={() => setNotificationsOpen((open) => !open)}>♧{unreadCount > 0 && <span className="absolute -right-1 -top-1 grid min-w-5 place-items-center rounded-full bg-rose-600 px-1 text-[10px] font-bold text-white">{unreadCount > 99 ? "99+" : unreadCount}</span>}</button>
+          <span className="status-pill">● Setup in progress</span>
+          {notificationsOpen && <div className="absolute right-0 top-12 z-20 w-[min(22rem,calc(100vw-2.5rem))] rounded-xl border border-slate-200 bg-white p-3 text-slate-900 shadow-xl">
+            <div className="flex items-center justify-between gap-3 border-b border-slate-100 pb-3"><p className="font-semibold">Notifications</p><button type="button" className="text-xs font-semibold text-violet-600 disabled:opacity-40" disabled={notificationBusy || unreadCount === 0} onClick={() => void markAllNotificationsRead()}>Mark all read</button></div>
+            <div className="max-h-80 overflow-y-auto">
+              {notifications.length === 0 ? <p className="py-6 text-center text-sm text-slate-500">No notifications yet.</p> : notifications.map((item) => <button key={item.id} type="button" disabled={notificationBusy || Boolean(item.read_at)} onClick={() => void markNotificationRead(item.id)} className={`block w-full rounded-lg px-3 py-3 text-left hover:bg-slate-50 ${item.read_at ? "opacity-60" : "bg-violet-50/60"}`}>
+                <span className="flex items-center justify-between gap-2 text-sm font-semibold">{item.title}{!item.read_at && <span className="size-2 rounded-full bg-violet-600" />}</span>
+                <span className="mt-1 block text-xs leading-5 text-slate-600">{item.message}</span>
+                <span className="mt-1 block text-[10px] text-slate-400">{new Date(item.created_at).toLocaleString()}</span>
+              </button>)}
+            </div>
+          </div>}
+        </div>
       </header>
       <div className="mt-8 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <MetricCard label="Published posts" value="0" hint="No posts published yet" />
