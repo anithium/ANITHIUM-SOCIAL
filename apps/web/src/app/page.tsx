@@ -101,6 +101,8 @@ export default function Home() {
       <p className="section-label mt-8">PUBLISHING</p>
       <nav className="grid gap-1">{navigation.map((item, index) => item === "Create post" ? (
         <Link key={item} href="/create" className="nav-item"><span className="nav-dot">＋</span>{item}</Link>
+      ) : item === "Published" ? (
+        <Link key={item} href="/published" className="nav-item"><span className="nav-dot">↗</span>{item}</Link>
       ) : item === "Calendar" ? (
         <Link key={item} href="/calendar" className="nav-item"><span className="nav-dot">▦</span>{item}</Link>
       ) : item === "Media library" ? (
