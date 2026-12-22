@@ -22,13 +22,13 @@ A free-first, self-hostable social media management platform. It starts as a per
 - Liveness and dependency-aware readiness probes
 - GitHub Actions CI for backend tests and frontend type-check, lint and build
 - Social account, post, platform variant and publishing job tables
-- Instagram Login OAuth foundation with signed state validation, token exchange, encrypted token storage and workspace-scoped account discovery
+- Instagram Unified Login foundation with signed state validation, Meta Graph token exchange, assigned-account discovery, encrypted system-user token storage and workspace-scoped account records
 - Social account connection settings page and workspace-scoped account listing API
 - Async SQLAlchemy session management
 - Initial Alembic schema migration
 - ARQ worker with a registered baseline task
 
-Instagram publishing is not active until Meta developer credentials, redirect URI, permissions, App Review requirements, and an eligible professional account are configured and verified. Configure `META_APP_ID`, `META_APP_SECRET`, `META_REDIRECT_URI`, and a valid `APP_ENCRYPTION_KEY` in `.env`. Register the exact redirect URI in the Instagram product OAuth settings in the Meta Developer dashboard. The current OAuth implementation uses Instagram Login and does not require a Facebook Page.
+Instagram publishing is not active until Meta Unified Login credentials, redirect URI, permissions, App Review requirements, and an eligible professional account are configured and verified. Configure `META_APP_ID`, `META_APP_SECRET`, `META_LOGIN_CONFIG_ID`, `META_REDIRECT_URI`, `META_GRAPH_API_VERSION`, and a valid `APP_ENCRYPTION_KEY` in `.env`. In the Meta Developer dashboard, select the intended Unified Login configuration and register the exact redirect URI. Unified Login uses a Facebook Login for Business configuration and a business integration system-user token; the backend discovers Instagram assets through `/me/assigned_instagram_accounts` on `graph.facebook.com`.
 
 ## Quick start
 
@@ -48,8 +48,8 @@ docker compose exec api alembic upgrade head
 - `POST /api/v1/auth/register` — create an account and its first owner workspace (limited to 5 attempts per IP per hour)
 - `POST /api/v1/auth/login` — create an HttpOnly browser session cookie (limited to 10 attempts per IP per 15 minutes)
 - `GET /api/v1/auth/me` — return the authenticated user
-- `GET /api/v1/integrations/instagram/connect?workspace_id=...` — begin Instagram Login OAuth for a workspace
-- `GET /api/v1/integrations/instagram/callback` — validate OAuth state, exchange tokens, encrypt and save the Instagram account
+- `GET /api/v1/integrations/instagram/connect?workspace_id=...` — begin Meta Unified Login for a workspace
+- `GET /api/v1/integrations/instagram/callback` — validate signed OAuth state, exchange the authorization code, discover shared Instagram assets, encrypt and save account tokens
 - `GET /api/v1/workspaces/{workspace_id}/social-accounts` — list connected accounts without exposing credentials
 - `GET /api/v1/workspaces` — list only workspaces the user belongs to
 - `POST /api/v1/workspaces` — create a workspace for the authenticated user
@@ -67,13 +67,13 @@ python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().d
 
 Set `APP_ENV=production`, a unique `APP_SECRET_KEY` of at least 32 characters, `AUTH_COOKIE_SECURE=true`, the exact HTTPS `FRONTEND_URL`, matching `API_CORS_ORIGINS`, a unique database password and `APP_ENCRYPTION_KEY`. Production configuration rejects insecure or incomplete settings.
 
-For local Instagram OAuth testing, also generate a Fernet key and put it in your local `.env` as `APP_ENCRYPTION_KEY` (do not commit `.env`):
+For local Instagram Unified Login testing, also generate a Fernet key and put it in your local `.env` as `APP_ENCRYPTION_KEY` (do not commit `.env`):
 
 ```bash
 python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
 ```
 
-Copy the generated value into `.env`. In the Meta Developer dashboard, configure the Instagram Login product and register the exact value of `META_REDIRECT_URI` as the OAuth redirect URI. The current flow requests `instagram_business_basic` and `instagram_business_content_publish`; Meta may require App Review/Advanced Access before accounts outside the app roles can authorize.
+Copy the generated value into `.env`. In the Meta Developer dashboard, open Instagram → API setup with Unified Login, select the configuration you created, and register the exact value of `META_REDIRECT_URI`. The Unified Login configuration controls the permissions; the backend intentionally does not send a legacy `scope` parameter. For publishing, configure the `instagram_content_publish` permission and the account-read permission required by the selected Meta configuration. Meta may require Business Verification, App Review and Advanced Access before users outside app roles can authorize.
 
 - Web: http://localhost:3001
 - API docs: http://localhost:8001/docs
