@@ -4,7 +4,7 @@ from urllib.parse import urlencode
 from uuid import UUID
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import RedirectResponse
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 from sqlalchemy import select
@@ -61,7 +61,6 @@ async def _response_json(response: httpx.Response, operation: str) -> dict[str, 
 
 @router.get("/connect")
 async def connect_instagram(
-    response: Response,
     workspace_id: UUID = Query(...),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
@@ -90,7 +89,6 @@ async def connect_instagram(
 
 @router.get("/callback")
 async def instagram_callback(
-    request: Request,
     code: str | None = None,
     state: str | None = None,
     error: str | None = None,
