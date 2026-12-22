@@ -6,11 +6,16 @@ import type { FormEvent } from "react";
 import { apiRequest } from "@/lib/api";
 import type { MediaAsset, Post, PostMedia, Workspace } from "@/lib/api";
 
+type SocialAccount = { id: string; platform: string; account_name: string; status: string };
+type PostVariant = { id: string; social_account_id: string; platform: string };
+
 export default function CreatePostPage() {
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [workspaceId, setWorkspaceId] = useState("");
   const [posts, setPosts] = useState<Post[]>([]);
   const [media, setMedia] = useState<MediaAsset[]>([]);
+  const [socialAccounts, setSocialAccounts] = useState<SocialAccount[]>([]);
+  const [selectedAccountId, setSelectedAccountId] = useState("");
   const [selectedMediaIds, setSelectedMediaIds] = useState<string[]>([]);
   const [caption, setCaption] = useState("");
   const [editingPostId, setEditingPostId] = useState("");
@@ -43,10 +48,14 @@ export default function CreatePostPage() {
     Promise.all([
       apiRequest<Post[]>(`/workspaces/${workspaceId}/posts?limit=50`),
       apiRequest<MediaAsset[]>(`/workspaces/${workspaceId}/media?limit=100`),
+      apiRequest<SocialAccount[]>(`/workspaces/${workspaceId}/social-accounts`),
     ]).then(([items, assets]) => {
       if (!active) return;
       setPosts(items);
       setMedia(assets);
+      const activeInstagram = accounts.filter((account) => account.platform === "instagram" && account.status === "active");
+      setSocialAccounts(activeInstagram);
+      setSelectedAccountId((current) => activeInstagram.some((account) => account.id === current) ? current : activeInstagram[0]?.id || "");
     }).catch((err: unknown) => {
       if (active) setError(err instanceof Error ? err.message : "Unable to load drafts and media.");
     });
@@ -91,7 +100,16 @@ export default function CreatePostPage() {
           });
         }
       }
-      setNotice(editingPostId ? "Draft and attachments updated." : "Draft and attachments saved.");
+      if (selectedAccountId) {
+        const variants = await apiRequest<PostVariant[]>(`/workspaces/${workspaceId}/posts/${saved.id}/variants`);
+        if (!variants.some((variant) => variant.social_account_id === selectedAccountId)) {
+          await apiRequest<PostVariant>(`/workspaces/${workspaceId}/posts/${saved.id}/variants`, {
+            method: "POST",
+            body: JSON.stringify({ social_account_id: selectedAccountId, caption }),
+          });
+        }
+      }
+      setNotice(editingPostId ? "Draft, attachments and account target updated." : "Draft, attachments and account target saved.");
       setCaption("");
       setSelectedMediaIds([]);
       setEditingPostId("");
@@ -99,6 +117,36 @@ export default function CreatePostPage() {
       setError(err instanceof Error ? err.message : "Unable to save this draft.");
     } finally {
       setSaving(false);
+    }
+  }
+
+
+  async function publishDraft(post: Post) {
+    if (!workspaceId || !selectedAccountId) {
+      setError("Connect and select an Instagram account first.");
+      return;
+    }
+    setError("");
+    setNotice("");
+    setDeletingId(post.id);
+    try {
+      const variants = await apiRequest<PostVariant[]>(`/workspaces/${workspaceId}/posts/${post.id}/variants`);
+      if (!variants.some((variant) => variant.social_account_id === selectedAccountId)) {
+        await apiRequest<PostVariant>(`/workspaces/${workspaceId}/posts/${post.id}/variants`, {
+          method: "POST",
+          body: JSON.stringify({ social_account_id: selectedAccountId, caption: post.caption }),
+        });
+      }
+      const result = await apiRequest<{ status: string; provider_post_id: string }>(
+        `/workspaces/${workspaceId}/posts/${post.id}/publish`,
+        { method: "POST" },
+      );
+      setPosts((items) => items.map((item) => item.id === post.id ? { ...item, status: "published" } : item));
+      setNotice(`Published successfully. Instagram media ID: ${result.provider_post_id}`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to publish this post.");
+    } finally {
+      setDeletingId("");
     }
   }
 
@@ -182,6 +230,13 @@ export default function CreatePostPage() {
                 className="mt-3 min-h-64 w-full resize-y rounded-xl border border-slate-200 bg-white p-4 text-sm leading-7 outline-none transition focus:border-violet-400 focus:ring-4 focus:ring-violet-100"
               />
               <section className="mt-5 rounded-xl border border-slate-200 p-4">
+                <label htmlFor="publish-account" className="text-sm font-semibold text-slate-700">Publish to Instagram</label>
+                <select id="publish-account" value={selectedAccountId} onChange={(event) => setSelectedAccountId(event.target.value)} disabled={socialAccounts.length === 0} className="mt-2 h-11 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm">
+                  {socialAccounts.length === 0 ? <option value="">No active Instagram account connected</option> : socialAccounts.map((account) => <option key={account.id} value={account.id}>{account.account_name}</option>)}
+                </select>
+                <p className="mt-2 text-xs text-slate-500">Select the connected professional account for this draft.</p>
+              </section>
+              <section className="mt-5 rounded-xl border border-slate-200 p-4">
                 <div className="flex items-center justify-between gap-3">
                   <div><h3 className="text-sm font-semibold text-slate-700">Media attachments</h3><p className="mt-1 text-xs text-slate-400">Select files from this workspace media library.</p></div>
                   <Link href="/media" className="text-xs font-semibold text-violet-600 hover:text-violet-800">Open library</Link>
@@ -214,7 +269,7 @@ export default function CreatePostPage() {
               </div>
             </form>
             <p className="mt-6 rounded-xl bg-violet-50 p-4 text-xs leading-5 text-violet-800">
-              Drafts now support workspace media attachments. Publishing and platform-specific variants will be added in the next stages.
+              Instant publishing currently supports one JPEG image per Instagram post. Keep your public HTTPS media tunnel running before publishing.
             </p>
           </section>
 
@@ -232,10 +287,11 @@ export default function CreatePostPage() {
               ) : posts.map((post) => (
                 <article key={post.id} className="rounded-xl border border-slate-100 p-4">
                   <p className="line-clamp-3 whitespace-pre-wrap break-words text-sm leading-6 text-slate-700">{post.caption || "Untitled draft"}</p>
-                  <p className="mt-3 text-[11px] text-slate-400">Updated {new Date(post.updated_at).toLocaleString()}</p>
-                  <div className="mt-3 flex gap-2">
+                  <p className="mt-3 text-[11px] text-slate-400">Updated {new Date(post.updated_at).toLocaleString()} · Status: {post.status}</p>
+                  <div className="mt-3 flex flex-wrap gap-2">
                     <button type="button" onClick={() => editDraft(post)} className="rounded-lg bg-slate-100 px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-200">Edit</button>
-                    <button type="button" onClick={() => deleteDraft(post.id)} disabled={deletingId === post.id} className="rounded-lg border border-red-100 px-3 py-2 text-xs font-semibold text-red-600 hover:bg-red-50 disabled:opacity-50">{deletingId === post.id ? "Deleting…" : "Delete"}</button>
+                    {post.status === "draft" && <button type="button" onClick={() => publishDraft(post)} disabled={deletingId === post.id || !selectedAccountId} className="rounded-lg bg-violet-600 px-3 py-2 text-xs font-semibold text-white hover:bg-violet-700 disabled:opacity-50">{deletingId === post.id ? "Working…" : "Publish now"}</button>}
+                    <button type="button" onClick={() => deleteDraft(post.id)} disabled={deletingId === post.id || post.status !== "draft"} className="rounded-lg border border-red-100 px-3 py-2 text-xs font-semibold text-red-600 hover:bg-red-50 disabled:opacity-50">{deletingId === post.id ? "Working…" : "Delete"}</button>
                   </div>
                 </article>
               ))}
