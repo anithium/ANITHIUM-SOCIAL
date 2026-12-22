@@ -385,7 +385,7 @@ async def publish_post_now(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, object]:
-    """Publish one JPEG image post to a connected Instagram professional account."""
+    """Publish one JPEG image or MP4 Reel to a connected Instagram professional account."""
     await require_workspace_member(workspace_id, user, db)
     post = await get_workspace_post(workspace_id, post_id, db)
     if post.status not in {"draft", "scheduled"}:
@@ -635,6 +635,7 @@ async def cancel_scheduled_post(
         raise HTTPException(status_code=409, detail="Only scheduled posts can be cancelled")
     variant_result = await db.execute(select(PostVariant).where(PostVariant.post_id == post_id))
     variants = variant_result.scalars().all()
+    cancellable_jobs: list[PublishingJob] = []
     for variant in variants:
         jobs_result = await db.execute(
             select(PublishingJob).where(
@@ -642,9 +643,16 @@ async def cancel_scheduled_post(
                 PublishingJob.status == "scheduled",
             )
         )
-        for job in jobs_result.scalars().all():
-            job.status = "cancelled"
-            job.finished_at = datetime.now(timezone.utc)
+        cancellable_jobs.extend(jobs_result.scalars().all())
+    if not cancellable_jobs:
+        raise HTTPException(
+            status_code=409,
+            detail="Publishing has already started or the scheduled job is unavailable.",
+        )
+    for job in cancellable_jobs:
+        job.status = "cancelled"
+        job.finished_at = datetime.now(timezone.utc)
+    for variant in variants:
         variant.status = "draft"
     post.status = "draft"
     post.scheduled_at = None
