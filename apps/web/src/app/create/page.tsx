@@ -122,6 +122,26 @@ export default function CreatePostPage() {
   }
 
 
+  async function reviewPost(post: Post, decision: "submit-for-approval" | "approve" | "reject") {
+    if (!workspaceId) return;
+    setDeletingId(post.id);
+    setError("");
+    setNotice("");
+    try {
+      await apiRequest(`/workspaces/${workspaceId}/posts/${post.id}/${decision}`, {
+        method: "POST",
+        body: JSON.stringify({ comment: "" }),
+      });
+      const approval_status = decision === "submit-for-approval" ? "pending" : decision === "approve" ? "approved" : "rejected";
+      setPosts((items) => items.map((item) => item.id === post.id ? { ...item, approval_status } : item));
+      setNotice(decision === "submit-for-approval" ? "Post submitted for approval." : decision === "approve" ? "Post approved." : "Post rejected.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to update post approval.");
+    } finally {
+      setDeletingId("");
+    }
+  }
+
   async function publishDraft(post: Post) {
     if (!workspaceId || !selectedAccountId) {
       setError("Connect and select an Instagram account first.");
@@ -343,10 +363,10 @@ export default function CreatePostPage() {
               ) : posts.map((post) => (
                 <article key={post.id} className="rounded-xl border border-slate-100 p-4">
                   <p className="line-clamp-3 whitespace-pre-wrap break-words text-sm leading-6 text-slate-700">{post.caption || "Untitled draft"}</p>
-                  <p className="mt-3 text-[11px] text-slate-400">Updated {new Date(post.updated_at).toLocaleString()} · Status: {post.status}</p>
+                  <p className="mt-3 text-[11px] text-slate-400">Updated {new Date(post.updated_at).toLocaleString()} · Status: {post.status} · Approval: {post.approval_status || "not_required"}</p>{post.review_comment && <p className="mt-2 rounded-lg bg-rose-50 p-2 text-xs text-rose-700">Review note: {post.review_comment}</p>}
                   <div className="mt-3 flex flex-wrap gap-2">
                     <button type="button" onClick={() => editDraft(post)} className="rounded-lg bg-slate-100 px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-200">Edit</button>
-                    {post.status === "draft" && <>
+                    {post.status === "draft" && post.approval_status !== "pending" && post.approval_status !== "approved" && <button type="button" onClick={() => reviewPost(post, "submit-for-approval")} disabled={deletingId === post.id} className="rounded-lg border border-indigo-200 px-3 py-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-50 disabled:opacity-50">Submit for approval</button>}{post.status === "draft" && post.approval_status === "pending" && <><button type="button" onClick={() => reviewPost(post, "approve")} disabled={deletingId === post.id} className="rounded-lg border border-emerald-200 px-3 py-2 text-xs font-semibold text-emerald-700 hover:bg-emerald-50 disabled:opacity-50">Approve</button><button type="button" onClick={() => reviewPost(post, "reject")} disabled={deletingId === post.id} className="rounded-lg border border-rose-200 px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50">Reject</button></>}{post.status === "draft" && post.approval_status !== "pending" && post.approval_status !== "rejected" && <>
                       <button type="button" onClick={() => publishDraft(post)} disabled={deletingId === post.id || !selectedAccountId} className="rounded-lg bg-violet-600 px-3 py-2 text-xs font-semibold text-white hover:bg-violet-700 disabled:opacity-50">{deletingId === post.id ? "Working…" : "Publish now"}</button>
                       <button type="button" onClick={() => scheduleDraft(post)} disabled={deletingId === post.id || !selectedAccountId || !scheduledAt} className="rounded-lg border border-violet-200 px-3 py-2 text-xs font-semibold text-violet-700 hover:bg-violet-50 disabled:opacity-50">Schedule</button>
                     </>}
