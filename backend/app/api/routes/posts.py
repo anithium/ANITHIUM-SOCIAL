@@ -9,7 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, require_workspace_member
-from app.db.models import MediaAsset, Post, PostMedia, PostVariant, SocialAccount, User
+from app.db.models import MediaAsset, Post, PostMedia, PostVariant, PublishingJob, SocialAccount, User
 from app.db.session import get_db
 from app.core.config import settings
 from app.core.security import decrypt_secret
@@ -388,8 +388,8 @@ async def publish_post_now(
     """Publish one JPEG image post to a connected Instagram professional account."""
     await require_workspace_member(workspace_id, user, db)
     post = await get_workspace_post(workspace_id, post_id, db)
-    if post.status != "draft":
-        raise HTTPException(status_code=409, detail="Only draft posts can be published")
+    if post.status not in {"draft", "scheduled"}:
+        raise HTTPException(status_code=409, detail="Only draft or scheduled posts can be published")
 
     variants_result = await db.execute(
         select(PostVariant, SocialAccount)
@@ -542,3 +542,111 @@ async def publish_post_now(
         "provider_post_id": provider_post_id,
         "published_at": post.published_at,
     }
+
+
+
+class PostScheduleRequest(BaseModel):
+    scheduled_at: datetime = Field(description="Timezone-aware ISO-8601 date and time")
+
+
+@router.post("/{post_id}/schedule")
+async def schedule_post(
+    workspace_id: UUID,
+    post_id: UUID,
+    payload: PostScheduleRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, object]:
+    await require_workspace_member(workspace_id, user, db)
+    post = await get_workspace_post(workspace_id, post_id, db)
+    if post.status != "draft":
+        raise HTTPException(status_code=409, detail="Only draft posts can be scheduled")
+    if payload.scheduled_at.tzinfo is None or payload.scheduled_at.utcoffset() is None:
+        raise HTTPException(status_code=422, detail="scheduled_at must include a timezone offset")
+    scheduled_at = payload.scheduled_at.astimezone(timezone.utc)
+    if scheduled_at <= datetime.now(timezone.utc):
+        raise HTTPException(status_code=422, detail="Scheduled time must be in the future")
+
+    variants_result = await db.execute(
+        select(PostVariant, SocialAccount)
+        .join(SocialAccount, SocialAccount.id == PostVariant.social_account_id)
+        .where(
+            PostVariant.post_id == post_id,
+            SocialAccount.workspace_id == workspace_id,
+            SocialAccount.status == "active",
+        )
+    )
+    targets = variants_result.all()
+    if len(targets) != 1 or targets[0][1].platform != "instagram":
+        raise HTTPException(status_code=422, detail="Select exactly one active Instagram account before scheduling")
+
+    media_result = await db.execute(
+        select(PostMedia, MediaAsset)
+        .join(MediaAsset, MediaAsset.id == PostMedia.media_asset_id)
+        .where(PostMedia.post_id == post_id, MediaAsset.workspace_id == workspace_id)
+    )
+    media_items = media_result.all()
+    if len(media_items) != 1 or media_items[0][1].content_type not in {"image/jpeg", "video/mp4"}:
+        raise HTTPException(status_code=422, detail="Scheduling requires exactly one JPEG image or MP4 video")
+
+    existing_result = await db.execute(
+        select(PublishingJob).where(
+            PublishingJob.post_variant_id == targets[0][0].id,
+            PublishingJob.status.in_({"scheduled", "processing"}),
+        )
+    )
+    if existing_result.scalar_one_or_none() is not None:
+        raise HTTPException(status_code=409, detail="This post already has an active publishing job")
+
+    variant = targets[0][0]
+    job = PublishingJob(
+        post_variant_id=variant.id,
+        idempotency_key=f"instagram:{post.id}:{scheduled_at.isoformat()}",
+        status="scheduled",
+        scheduled_at=scheduled_at,
+        attempts=0,
+        max_attempts=3,
+    )
+    post.status = "scheduled"
+    post.scheduled_at = scheduled_at
+    variant.status = "scheduled"
+    db.add(job)
+    await db.commit()
+    await db.refresh(job)
+    return {
+        "status": "scheduled",
+        "post_id": str(post.id),
+        "job_id": str(job.id),
+        "scheduled_at": scheduled_at.isoformat(),
+        "timezone": post.timezone,
+    }
+
+
+@router.delete("/{post_id}/schedule")
+async def cancel_scheduled_post(
+    workspace_id: UUID,
+    post_id: UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, str]:
+    await require_workspace_member(workspace_id, user, db)
+    post = await get_workspace_post(workspace_id, post_id, db)
+    if post.status != "scheduled":
+        raise HTTPException(status_code=409, detail="Only scheduled posts can be cancelled")
+    variant_result = await db.execute(select(PostVariant).where(PostVariant.post_id == post_id))
+    variants = variant_result.scalars().all()
+    for variant in variants:
+        jobs_result = await db.execute(
+            select(PublishingJob).where(
+                PublishingJob.post_variant_id == variant.id,
+                PublishingJob.status == "scheduled",
+            )
+        )
+        for job in jobs_result.scalars().all():
+            job.status = "cancelled"
+            job.finished_at = datetime.now(timezone.utc)
+        variant.status = "draft"
+    post.status = "draft"
+    post.scheduled_at = None
+    await db.commit()
+    return {"status": "cancelled", "post_id": str(post.id)}
