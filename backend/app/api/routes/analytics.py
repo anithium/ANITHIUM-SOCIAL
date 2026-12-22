@@ -1,7 +1,10 @@
+import csv
 from datetime import date, datetime, time, timedelta, timezone
+from io import StringIO
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import StreamingResponse
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -139,3 +142,41 @@ async def analytics_overview(
             "reason": "Instagram Insights permission and metric sync are not configured yet.",
         },
     }
+
+
+@router.get("/export.csv")
+async def export_analytics_csv(
+    workspace_id: UUID,
+    since: date | None = Query(default=None, description="Inclusive UTC calendar date"),
+    until: date | None = Query(default=None, description="Inclusive UTC calendar date"),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> StreamingResponse:
+    """Export the same workspace-scoped analytics shown in the dashboard."""
+    overview = await analytics_overview(workspace_id, since, until, user, db)
+    output = StringIO()
+    writer = csv.writer(output)
+    writer.writerow(["section", "name", "value"])
+    writer.writerow(["range", "since", since.isoformat() if since else "all"])
+    writer.writerow(["range", "until", until.isoformat() if until else "all"])
+    writer.writerow(["range", "timezone", "UTC"])
+
+    for name, value in overview["posts"].items():
+        writer.writerow(["posts", name, value])
+    for name, value in overview["publishing"].items():
+        writer.writerow(["publishing", name, value])
+
+    for account in overview["accounts"]:
+        account_name = f'{account["platform"]}:{account["account_name"]}'
+        jobs = account["jobs"]
+        if isinstance(jobs, dict):
+            for status, count in jobs.items():
+                writer.writerow([account_name, status, count])
+
+    output.seek(0)
+    filename = f"anithium-analytics-{workspace_id}.csv"
+    return StreamingResponse(
+        iter([output.getvalue()]),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
