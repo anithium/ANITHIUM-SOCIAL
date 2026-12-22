@@ -1,3 +1,5 @@
+import asyncio
+from datetime import datetime, timezone
 from uuid import UUID
 
 import httpx
@@ -421,8 +423,11 @@ async def publish_post_now(
     if len(media_items) != 1:
         raise HTTPException(status_code=422, detail="Instagram image publishing currently requires exactly one image.")
     _, asset = media_items[0]
-    if asset.content_type != "image/jpeg":
-        raise HTTPException(status_code=422, detail="Instagram image publishing currently requires a JPEG image.")
+    if asset.content_type not in {"image/jpeg", "video/mp4"}:
+        raise HTTPException(
+            status_code=422,
+            detail="Instagram publishing currently supports JPEG images and MP4 videos (Reels).",
+        )
     if not settings.public_api_base_url.startswith("https://"):
         raise HTTPException(status_code=503, detail="Public HTTPS media delivery is not configured.")
 
@@ -441,18 +446,56 @@ async def publish_post_now(
     timeout = httpx.Timeout(60.0, connect=10.0)
     try:
         async with httpx.AsyncClient(timeout=timeout, follow_redirects=False) as client:
-            container_response = await client.post(
-                f"{base}/{account.provider_account_id}/media",
-                data={
-                    "image_url": media_url,
-                    "caption": variant.caption or post.caption,
-                    "access_token": access_token,
-                },
-            )
+            if asset.content_type == "image/jpeg":
+                container_response = await client.post(
+                    f"{base}/{account.provider_account_id}/media",
+                    data={
+                        "image_url": media_url,
+                        "caption": variant.caption or post.caption,
+                        "access_token": access_token,
+                    },
+                )
+            else:
+                container_response = await client.post(
+                    f"{base}/{account.provider_account_id}/media",
+                    data={
+                        "media_type": "REELS",
+                        "video_url": media_url,
+                        "caption": variant.caption or post.caption,
+                        "share_to_feed": "true",
+                        "access_token": access_token,
+                    },
+                )
             container_data = await _meta_response_json(container_response, "media container creation")
             creation_id = container_data.get("id")
             if not isinstance(creation_id, str) or not creation_id:
                 raise HTTPException(status_code=502, detail="Meta did not return a media container ID.")
+
+            if asset.content_type == "video/mp4":
+                container_status = "IN_PROGRESS"
+                for _ in range(5):
+                    await asyncio.sleep(60)
+                    status_response = await client.get(
+                        f"{base}/{creation_id}",
+                        params={"fields": "status_code,status", "access_token": access_token},
+                    )
+                    status_data = await _meta_response_json(status_response, "Reel processing status")
+                    container_status = status_data.get("status_code", "")
+                    if container_status == "FINISHED":
+                        break
+                    if container_status in {"ERROR", "EXPIRED", "PUBLISHED"}:
+                        raise HTTPException(
+                            status_code=502,
+                            detail=f"Instagram Reel container is {container_status.lower()}; {status_data.get('status', 'check the media and try again')}",
+                        )
+                if container_status != "FINISHED":
+                    post.status = "unknown"
+                    variant.status = "unknown"
+                    await db.commit()
+                    raise HTTPException(
+                        status_code=504,
+                        detail="Instagram is still processing this Reel. Its status is unknown; check Instagram before retrying.",
+                    )
 
             publish_response = await client.post(
                 f"{base}/{account.provider_account_id}/media_publish",
@@ -486,8 +529,6 @@ async def publish_post_now(
         variant.status = "failed"
         await db.commit()
         raise
-
-    from datetime import datetime, timezone
 
     post.status = "published"
     post.published_at = datetime.now(timezone.utc)
