@@ -20,7 +20,7 @@ from app.db.session import get_db
 
 router = APIRouter(prefix="/integrations/instagram", tags=["integrations"])
 _STATE_PREFIX = "anithium:oauth:instagram:state:"
-_REQUIRED_PERMISSIONS = ["instagram_basic", "instagram_content_publish"]
+_REQUIRED_PERMISSIONS = ["instagram_basic", "instagram_content_publish", "instagram_manage_insights"]
 
 
 def _state_serializer() -> URLSafeTimedSerializer:
