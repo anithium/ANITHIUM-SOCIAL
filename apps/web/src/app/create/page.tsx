@@ -16,6 +16,7 @@ export default function CreatePostPage() {
   const [media, setMedia] = useState<MediaAsset[]>([]);
   const [socialAccounts, setSocialAccounts] = useState<SocialAccount[]>([]);
   const [selectedAccountId, setSelectedAccountId] = useState("");
+  const [scheduledAt, setScheduledAt] = useState("");
   const [selectedMediaIds, setSelectedMediaIds] = useState<string[]>([]);
   const [caption, setCaption] = useState("");
   const [editingPostId, setEditingPostId] = useState("");
@@ -150,6 +151,56 @@ export default function CreatePostPage() {
     }
   }
 
+  async function scheduleDraft(post: Post) {
+    if (!workspaceId || !selectedAccountId || !scheduledAt) {
+      setError("Select an Instagram account and a future publishing time.");
+      return;
+    }
+    const date = new Date(scheduledAt);
+    if (Number.isNaN(date.getTime()) || date.getTime() <= Date.now()) {
+      setError("Choose a future date and time.");
+      return;
+    }
+    setDeletingId(post.id);
+    setError("");
+    setNotice("");
+    try {
+      const variants = await apiRequest<PostVariant[]>(`/workspaces/${workspaceId}/posts/${post.id}/variants`);
+      if (!variants.some((variant) => variant.social_account_id === selectedAccountId)) {
+        await apiRequest<PostVariant>(`/workspaces/${workspaceId}/posts/${post.id}/variants`, {
+          method: "POST",
+          body: JSON.stringify({ social_account_id: selectedAccountId, caption: post.caption }),
+        });
+      }
+      const result = await apiRequest<{ status: string; scheduled_at: string }>(
+        `/workspaces/${workspaceId}/posts/${post.id}/schedule`,
+        { method: "POST", body: JSON.stringify({ scheduled_at: date.toISOString() }) },
+      );
+      setPosts((items) => items.map((item) => item.id === post.id ? { ...item, status: "scheduled", scheduled_at: result.scheduled_at } : item));
+      setNotice(`Post scheduled for ${new Date(result.scheduled_at).toLocaleString()}.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to schedule this post.");
+    } finally {
+      setDeletingId("");
+    }
+  }
+
+  async function cancelSchedule(post: Post) {
+    if (!workspaceId) return;
+    setDeletingId(post.id);
+    setError("");
+    setNotice("");
+    try {
+      await apiRequest(`/workspaces/${workspaceId}/posts/${post.id}/schedule`, { method: "DELETE" });
+      setPosts((items) => items.map((item) => item.id === post.id ? { ...item, status: "draft", scheduled_at: null } : item));
+      setNotice("Scheduled post cancelled and returned to drafts.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to cancel this schedule.");
+    } finally {
+      setDeletingId("");
+    }
+  }
+
   function editDraft(post: Post) {
     setEditingPostId(post.id);
     setCaption(post.caption);
@@ -261,6 +312,11 @@ export default function CreatePostPage() {
                 <span>Up to 20,000 characters</span>
                 <span>{caption.length.toLocaleString()} / 20,000</span>
               </div>
+              <section className="mt-5 rounded-xl border border-slate-200 p-4">
+                <label htmlFor="schedule-at" className="text-sm font-semibold text-slate-700">Schedule publishing</label>
+                <input id="schedule-at" type="datetime-local" value={scheduledAt} onChange={(event) => setScheduledAt(event.target.value)} className="mt-2 h-11 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm" />
+                <p className="mt-2 text-xs text-slate-500">Time is interpreted in your device timezone and stored in UTC.</p>
+              </section>
               <div className="mt-6 flex flex-wrap gap-3">
                 <button type="submit" disabled={saving || !workspaceId} className="rounded-xl bg-violet-600 px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-violet-700 disabled:cursor-not-allowed disabled:opacity-50">
                   {saving ? "Saving…" : editingPostId ? "Update draft" : "Save draft"}
@@ -269,7 +325,7 @@ export default function CreatePostPage() {
               </div>
             </form>
             <p className="mt-6 rounded-xl bg-violet-50 p-4 text-xs leading-5 text-violet-800">
-              Instagram publishing supports one JPEG image or one MP4 Reel per post. Keep your public HTTPS media tunnel running while Meta fetches the media.
+              Instagram supports JPEG image posts and MP4 Reels. Schedule times use your device timezone; keep the public HTTPS media tunnel running.
             </p>
           </section>
 
@@ -290,7 +346,11 @@ export default function CreatePostPage() {
                   <p className="mt-3 text-[11px] text-slate-400">Updated {new Date(post.updated_at).toLocaleString()} · Status: {post.status}</p>
                   <div className="mt-3 flex flex-wrap gap-2">
                     <button type="button" onClick={() => editDraft(post)} className="rounded-lg bg-slate-100 px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-200">Edit</button>
-                    {post.status === "draft" && <button type="button" onClick={() => publishDraft(post)} disabled={deletingId === post.id || !selectedAccountId} className="rounded-lg bg-violet-600 px-3 py-2 text-xs font-semibold text-white hover:bg-violet-700 disabled:opacity-50">{deletingId === post.id ? "Working…" : "Publish now"}</button>}
+                    {post.status === "draft" && <>
+                      <button type="button" onClick={() => publishDraft(post)} disabled={deletingId === post.id || !selectedAccountId} className="rounded-lg bg-violet-600 px-3 py-2 text-xs font-semibold text-white hover:bg-violet-700 disabled:opacity-50">{deletingId === post.id ? "Working…" : "Publish now"}</button>
+                      <button type="button" onClick={() => scheduleDraft(post)} disabled={deletingId === post.id || !selectedAccountId || !scheduledAt} className="rounded-lg border border-violet-200 px-3 py-2 text-xs font-semibold text-violet-700 hover:bg-violet-50 disabled:opacity-50">Schedule</button>
+                    </>}
+                    {post.status === "scheduled" && <button type="button" onClick={() => cancelSchedule(post)} disabled={deletingId === post.id} className="rounded-lg border border-amber-200 px-3 py-2 text-xs font-semibold text-amber-700 hover:bg-amber-50 disabled:opacity-50">Cancel schedule</button>}
                     <button type="button" onClick={() => deleteDraft(post.id)} disabled={deletingId === post.id || post.status !== "draft"} className="rounded-lg border border-red-100 px-3 py-2 text-xs font-semibold text-red-600 hover:bg-red-50 disabled:opacity-50">{deletingId === post.id ? "Working…" : "Delete"}</button>
                   </div>
                 </article>
