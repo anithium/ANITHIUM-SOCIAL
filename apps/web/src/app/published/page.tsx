@@ -5,6 +5,21 @@ import { useEffect, useState } from "react";
 import { apiRequest } from "@/lib/api";
 import type { Workspace } from "@/lib/api";
 
+type MediaInsight = {
+  name: string;
+  title?: string;
+  period?: string;
+  values: { value?: number | string }[];
+};
+
+type MediaInsightsResponse = {
+  job_id: string;
+  account_name: string;
+  provider_media_id: string;
+  metrics: MediaInsight[];
+  source: string;
+};
+
 type PublishingRecord = {
   id: string;
   post_id: string;
@@ -38,6 +53,9 @@ export default function PublishedPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [retryingId, setRetryingId] = useState("");
+  const [insightsByJob, setInsightsByJob] = useState<Record<string, MediaInsightsResponse>>({});
+  const [insightsLoadingId, setInsightsLoadingId] = useState("");
+  const [insightsError, setInsightsError] = useState("");
 
   useEffect(() => {
     let active = true;
@@ -75,6 +93,22 @@ export default function PublishedPage() {
       setRetryingId("");
     }
   }
+  async function loadMediaInsights(jobId: string) {
+    if (!workspaceId || insightsLoadingId) return;
+    setInsightsLoadingId(jobId);
+    setInsightsError("");
+    try {
+      const result = await apiRequest<MediaInsightsResponse>(
+        `/workspaces/${workspaceId}/analytics/instagram/publishing-jobs/${jobId}`,
+      );
+      setInsightsByJob((current) => ({ ...current, [jobId]: result }));
+    } catch (err) {
+      setInsightsError(err instanceof Error ? err.message : "Unable to load Instagram media insights.");
+    } finally {
+      setInsightsLoadingId("");
+    }
+  }
+
   if (loading) return <main className="grid min-h-screen place-items-center text-sm text-slate-500">Loading publishing history…</main>;
 
   return (
@@ -94,6 +128,7 @@ export default function PublishedPage() {
           </label>
         </header>
         {error && <p className="mt-6 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700" role="alert">{error}</p>}
+        {insightsError && <p className="mt-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800" role="alert">{insightsError}</p>}
         <section className="mt-8 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm md:p-7">
           <div className="flex items-center justify-between gap-3"><div><h2 className="font-semibold">Publishing jobs</h2><p className="mt-1 text-xs text-slate-500">{records.length} recent jobs</p></div><Link href="/calendar" className="text-xs font-semibold text-violet-600 hover:text-violet-800">Open calendar →</Link></div>
           <div className="mt-5 space-y-3">
@@ -110,6 +145,31 @@ export default function PublishedPage() {
                   {record.provider_post_id && <p className="break-all">Instagram media ID: {record.provider_post_id}</p>}
                 </div>
                 {record.last_error && <p className="mt-3 rounded-lg border border-red-100 bg-red-50 p-3 text-xs text-red-700">{record.last_error}</p>}
+                {record.status === "published" && record.platform === "instagram" && (
+                  <div className="mt-3">
+                    <button
+                      type="button"
+                      disabled={insightsLoadingId !== ""}
+                      onClick={() => loadMediaInsights(record.id)}
+                      className="rounded-lg border border-violet-200 px-3 py-2 text-xs font-semibold text-violet-700 hover:bg-violet-50 disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      {insightsLoadingId === record.id ? "Loading insights…" : insightsByJob[record.id] ? "Refresh insights" : "View post insights"}
+                    </button>
+                    {insightsByJob[record.id] && (
+                      <div className="mt-3 grid gap-2 sm:grid-cols-3 lg:grid-cols-4">
+                        {insightsByJob[record.id].metrics.map((metric) => {
+                          const value = metric.values[metric.values.length - 1]?.value;
+                          return (
+                            <div key={metric.name} className="rounded-lg bg-slate-50 px-3 py-2">
+                              <p className="text-[11px] text-slate-500">{metric.title || metric.name}</p>
+                              <p className="mt-1 text-lg font-semibold text-slate-800">{typeof value === "number" ? value.toLocaleString() : value ?? "—"}</p>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
                 {record.status === "unknown" && <p className="mt-2 text-xs font-medium text-orange-700">Check Instagram before attempting another publish to avoid duplicates.</p>}
                 {record.status === "failed" && (
                   <button type="button" disabled={retryingId !== ""} onClick={() => retryJob(record.id)} className="mt-3 rounded-lg bg-violet-600 px-3 py-2 text-xs font-semibold text-white hover:bg-violet-700 disabled:cursor-not-allowed disabled:opacity-50">
