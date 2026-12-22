@@ -37,6 +37,7 @@ export default function PublishedPage() {
   const [records, setRecords] = useState<PublishingRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [retryingId, setRetryingId] = useState("");
 
   useEffect(() => {
     let active = true;
@@ -60,6 +61,20 @@ export default function PublishedPage() {
     return () => { active = false; };
   }, [workspaceId]);
 
+  async function retryJob(jobId: string) {
+    if (!workspaceId || retryingId) return;
+    setRetryingId(jobId);
+    setError("");
+    try {
+      await apiRequest("/workspaces/" + workspaceId + "/posts/publishing-history/" + jobId + "/retry", { method: "POST" });
+      const items = await apiRequest<PublishingRecord[]>("/workspaces/" + workspaceId + "/posts/publishing-history?limit=100");
+      setRecords(items);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to retry this publishing job.");
+    } finally {
+      setRetryingId("");
+    }
+  }
   if (loading) return <main className="grid min-h-screen place-items-center text-sm text-slate-500">Loading publishing history…</main>;
 
   return (
@@ -96,6 +111,11 @@ export default function PublishedPage() {
                 </div>
                 {record.last_error && <p className="mt-3 rounded-lg border border-red-100 bg-red-50 p-3 text-xs text-red-700">{record.last_error}</p>}
                 {record.status === "unknown" && <p className="mt-2 text-xs font-medium text-orange-700">Check Instagram before attempting another publish to avoid duplicates.</p>}
+                {record.status === "failed" && (
+                  <button type="button" disabled={retryingId !== ""} onClick={() => retryJob(record.id)} className="mt-3 rounded-lg bg-violet-600 px-3 py-2 text-xs font-semibold text-white hover:bg-violet-700 disabled:cursor-not-allowed disabled:opacity-50">
+                    {retryingId === record.id ? "Queueing retry…" : "Retry publishing"}
+                  </button>
+                )}
               </article>
             ))}
           </div>
