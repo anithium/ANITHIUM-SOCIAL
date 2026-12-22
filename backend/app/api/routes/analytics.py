@@ -31,6 +31,24 @@ def _csv_safe_cell(value: object) -> object:
     return value
 
 
+def _normalize_insights_metrics(raw_metrics: object) -> list[dict[str, object]]:
+    if not isinstance(raw_metrics, list):
+        raise HTTPException(status_code=502, detail="Meta returned no usable Instagram insights data.")
+    metrics: list[dict[str, object]] = []
+    for item in raw_metrics:
+        if not isinstance(item, dict):
+            continue
+        values = item.get("values")
+        metrics.append({
+            "name": item.get("name"),
+            "title": item.get("title"),
+            "description": item.get("description"),
+            "period": item.get("period", "lifetime"),
+            "values": values if isinstance(values, list) else [],
+        })
+    return metrics
+
+
 def _utc_bounds(since: date | None, until: date | None) -> tuple[datetime | None, datetime | None]:
     if since and until and since > until:
         raise HTTPException(status_code=422, detail="since must be on or before until")
@@ -232,21 +250,7 @@ async def instagram_account_insights(
             raise HTTPException(status_code=429, detail="Instagram insights rate limit reached. Try again later.")
         raise HTTPException(status_code=502, detail="Meta could not provide Instagram insights. Verify account eligibility and requested metrics.")
 
-    raw_metrics = payload.get("data")
-    if not isinstance(raw_metrics, list):
-        raise HTTPException(status_code=502, detail="Meta returned no usable Instagram insights data.")
-    metrics: list[dict[str, object]] = []
-    for item in raw_metrics:
-        if not isinstance(item, dict):
-            continue
-        values = item.get("values")
-        metrics.append({
-            "name": item.get("name"),
-            "title": item.get("title"),
-            "description": item.get("description"),
-            "period": item.get("period"),
-            "values": values if isinstance(values, list) else [],
-        })
+    metrics = _normalize_insights_metrics(payload.get("data"))
 
     return {
         "account_id": str(account.id),
@@ -327,21 +331,7 @@ async def instagram_media_insights(
             raise HTTPException(status_code=429, detail="Instagram insights rate limit reached. Try again later.")
         raise HTTPException(status_code=502, detail="Meta could not provide insights for this media item. It may be unavailable or not eligible.")
 
-    raw_metrics = payload.get("data")
-    if not isinstance(raw_metrics, list):
-        raise HTTPException(status_code=502, detail="Meta returned no usable media insights data.")
-    metrics: list[dict[str, object]] = []
-    for item in raw_metrics:
-        if not isinstance(item, dict):
-            continue
-        values = item.get("values")
-        metrics.append({
-            "name": item.get("name"),
-            "title": item.get("title"),
-            "description": item.get("description"),
-            "period": item.get("period", "lifetime"),
-            "values": values if isinstance(values, list) else [],
-        })
+    metrics = _normalize_insights_metrics(payload.get("data"))
 
     return {
         "job_id": str(job.id),
