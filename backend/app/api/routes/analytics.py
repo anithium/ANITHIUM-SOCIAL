@@ -259,6 +259,101 @@ async def instagram_account_insights(
     }
 
 
+@router.get("/instagram/publishing-jobs/{job_id}")
+async def instagram_media_insights(
+    workspace_id: UUID,
+    job_id: UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, object]:
+    """Fetch lifetime insights for a successfully published Instagram media item."""
+    await require_workspace_member(workspace_id, user, db)
+    result = await db.execute(
+        select(PublishingJob, Post, SocialAccount)
+        .join(PostVariant, PostVariant.id == PublishingJob.post_variant_id)
+        .join(Post, Post.id == PostVariant.post_id)
+        .join(SocialAccount, SocialAccount.id == PostVariant.social_account_id)
+        .where(
+            PublishingJob.id == job_id,
+            PublishingJob.status == "published",
+            Post.workspace_id == workspace_id,
+            SocialAccount.workspace_id == workspace_id,
+            SocialAccount.platform == "instagram",
+        )
+    )
+    row = result.one_or_none()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Published Instagram item not found in this workspace.")
+    job, post, account = row
+    if not job.provider_post_id:
+        raise HTTPException(status_code=409, detail="Instagram did not provide a media ID for this published item.")
+    if account.status != "active" or not account.access_token_encrypted:
+        raise HTTPException(status_code=409, detail="Reconnect this Instagram account before loading media insights.")
+    if "instagram_manage_insights" not in (account.scopes or []):
+        raise HTTPException(status_code=409, detail="Insights permission is missing. Reconnect Instagram after granting instagram_manage_insights.")
+
+    try:
+        access_token = decrypt_secret(account.access_token_encrypted)
+    except (ValueError, RuntimeError):
+        raise HTTPException(status_code=503, detail="The Instagram credential cannot be read. Reconnect the account.") from None
+
+    params = {
+        "metric": "views,reach,likes,comments,shares,saved,total_interactions",
+        "access_token": access_token,
+    }
+    base = f"https://graph.facebook.com/{settings.meta_graph_api_version}"
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(20.0, connect=5.0), follow_redirects=False) as client:
+            response = await client.get(f"{base}/{job.provider_post_id}/insights", params=params)
+    except httpx.TimeoutException:
+        raise HTTPException(status_code=504, detail="Meta timed out while loading post insights.") from None
+    except httpx.RequestError:
+        raise HTTPException(status_code=502, detail="Unable to reach Meta for post insights.") from None
+
+    try:
+        payload = response.json()
+    except ValueError:
+        raise HTTPException(status_code=502, detail="Meta returned an invalid post insights response.") from None
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=502, detail="Meta returned an unexpected post insights response.")
+    if response.is_error or isinstance(payload.get("error"), dict):
+        error = payload.get("error")
+        code = error.get("code") if isinstance(error, dict) else None
+        if code == 190:
+            raise HTTPException(status_code=409, detail="Instagram authorization expired. Reconnect the account.")
+        if code == 200:
+            raise HTTPException(status_code=403, detail="Meta denied Instagram media insights access. Check App Review and granted permissions.")
+        if code == 80002 or response.status_code == 429:
+            raise HTTPException(status_code=429, detail="Instagram insights rate limit reached. Try again later.")
+        raise HTTPException(status_code=502, detail="Meta could not provide insights for this media item. It may be unavailable or not eligible.")
+
+    raw_metrics = payload.get("data")
+    if not isinstance(raw_metrics, list):
+        raise HTTPException(status_code=502, detail="Meta returned no usable media insights data.")
+    metrics: list[dict[str, object]] = []
+    for item in raw_metrics:
+        if not isinstance(item, dict):
+            continue
+        values = item.get("values")
+        metrics.append({
+            "name": item.get("name"),
+            "title": item.get("title"),
+            "description": item.get("description"),
+            "period": item.get("period", "lifetime"),
+            "values": values if isinstance(values, list) else [],
+        })
+
+    return {
+        "job_id": str(job.id),
+        "post_id": str(post.id),
+        "account_id": str(account.id),
+        "account_name": account.account_name,
+        "provider_media_id": job.provider_post_id,
+        "metrics": metrics,
+        "source": "Meta Graph API",
+    }
+
+
 @router.get("/export.csv")
 async def export_analytics_csv(
     workspace_id: UUID,
