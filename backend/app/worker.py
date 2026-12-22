@@ -53,7 +53,8 @@ async def process_scheduled_posts(ctx: dict[str, Any]) -> dict[str, int]:
 
         for job, variant, post, user in due_jobs:
             try:
-                await publish_post_now(post.workspace_id, post.id, user, db)
+                publish_result = await publish_post_now(post.workspace_id, post.id, user, db)
+                job.provider_post_id = str(publish_result.get("provider_post_id", "")) or None
                 job.status = "published"
                 job.finished_at = datetime.now(timezone.utc)
                 job.last_error = None
