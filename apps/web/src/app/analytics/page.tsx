@@ -75,8 +75,6 @@ export default function AnalyticsPage() {
   useEffect(() => {
     if (!workspaceId) return;
     let active = true;
-    setLoading(true);
-    setError("");
     const params = new URLSearchParams();
     if (since) params.set("since", since);
     if (until) params.set("until", until);
@@ -110,7 +108,7 @@ export default function AnalyticsPage() {
             <p className="mt-2 text-sm text-slate-500">Publishing performance from your workspace activity.</p>
           </div>
           <label className="grid min-w-52 gap-2 text-xs font-semibold text-slate-600">Workspace
-            <select value={workspaceId} onChange={(event) => { setData(null); setWorkspaceId(event.target.value); }} className="h-11 rounded-xl border border-slate-200 bg-white px-3 text-sm font-normal">
+            <select value={workspaceId} onChange={(event) => { setData(null); setError(""); setLoading(true); setWorkspaceId(event.target.value); }} className="h-11 rounded-xl border border-slate-200 bg-white px-3 text-sm font-normal">
               {workspaces.map((workspace) => <option key={workspace.id} value={workspace.id}>{workspace.name}</option>)}
             </select>
           </label>
@@ -118,12 +116,12 @@ export default function AnalyticsPage() {
 
         <section className="mt-6 flex flex-wrap items-end gap-3 rounded-2xl border border-slate-200 bg-white p-4">
           <label className="grid gap-1.5 text-xs font-semibold text-slate-600">From (UTC)
-            <input type="date" value={since} max={until || undefined} onChange={(event) => setSince(event.target.value)} className="h-10 rounded-lg border border-slate-200 px-3 text-sm font-normal" />
+            <input type="date" value={since} max={until || undefined} onChange={(event) => { setLoading(true); setError(""); setSince(event.target.value); }} className="h-10 rounded-lg border border-slate-200 px-3 text-sm font-normal" />
           </label>
           <label className="grid gap-1.5 text-xs font-semibold text-slate-600">To (UTC)
-            <input type="date" value={until} min={since || undefined} onChange={(event) => setUntil(event.target.value)} className="h-10 rounded-lg border border-slate-200 px-3 text-sm font-normal" />
+            <input type="date" value={until} min={since || undefined} onChange={(event) => { setLoading(true); setError(""); setUntil(event.target.value); }} className="h-10 rounded-lg border border-slate-200 px-3 text-sm font-normal" />
           </label>
-          <button type="button" onClick={() => { setSince(""); setUntil(""); }} className="h-10 rounded-lg border border-slate-200 px-4 text-xs font-semibold text-slate-600 hover:bg-slate-50">Clear dates</button>
+          <button type="button" onClick={() => { setLoading(true); setError(""); setSince(""); setUntil(""); }} className="h-10 rounded-lg border border-slate-200 px-4 text-xs font-semibold text-slate-600 hover:bg-slate-50">Clear dates</button>
           {workspaceId && <a href={`${process.env.NEXT_PUBLIC_API_URL || "http://localhost:8001"}/api/v1/workspaces/${workspaceId}/analytics/export.csv${since || until ? `?${new URLSearchParams({ ...(since ? { since } : {}), ...(until ? { until } : {}) }).toString()}` : ""}`} className="inline-flex h-10 items-center rounded-lg bg-violet-600 px-4 text-xs font-semibold text-white hover:bg-violet-700">Export CSV</a>}
           <p className="ml-auto text-xs text-slate-400">Date filters use UTC calendar days.</p>
         </section>
