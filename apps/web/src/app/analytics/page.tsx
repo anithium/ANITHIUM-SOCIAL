@@ -73,10 +73,7 @@ export default function AnalyticsPage() {
   }, []);
 
   useEffect(() => {
-    if (!workspaceId) {
-      setData(null);
-      return;
-    }
+    if (!workspaceId) return;
     let active = true;
     setLoading(true);
     setError("");
@@ -113,7 +110,7 @@ export default function AnalyticsPage() {
             <p className="mt-2 text-sm text-slate-500">Publishing performance from your workspace activity.</p>
           </div>
           <label className="grid min-w-52 gap-2 text-xs font-semibold text-slate-600">Workspace
-            <select value={workspaceId} onChange={(event) => setWorkspaceId(event.target.value)} className="h-11 rounded-xl border border-slate-200 bg-white px-3 text-sm font-normal">
+            <select value={workspaceId} onChange={(event) => { setData(null); setWorkspaceId(event.target.value); }} className="h-11 rounded-xl border border-slate-200 bg-white px-3 text-sm font-normal">
               {workspaces.map((workspace) => <option key={workspace.id} value={workspace.id}>{workspace.name}</option>)}
             </select>
           </label>
