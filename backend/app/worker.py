@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from arq import cron
@@ -85,9 +85,49 @@ async def process_scheduled_posts(ctx: dict[str, Any]) -> dict[str, int]:
     return {"processed": processed, "claimed": len(due_jobs)}
 
 
+async def recover_stale_publishing_jobs(ctx: dict[str, Any]) -> dict[str, int]:
+    """Mark abandoned in-flight publishes as unknown; never retry uncertain provider outcomes."""
+    cutoff = datetime.now(timezone.utc) - timedelta(minutes=20)
+    recovered = 0
+    async with SessionFactory() as db:
+        result = await db.execute(
+            select(PublishingJob, PostVariant, Post)
+            .join(PostVariant, PostVariant.id == PublishingJob.post_variant_id)
+            .join(Post, Post.id == PostVariant.post_id)
+            .where(
+                PublishingJob.status == "processing",
+                PublishingJob.started_at.is_not(None),
+                PublishingJob.started_at <= cutoff,
+            )
+            .order_by(PublishingJob.started_at.asc())
+            .limit(100)
+            .with_for_update(skip_locked=True, of=PublishingJob)
+        )
+        stale_jobs = result.all()
+        now = datetime.now(timezone.utc)
+        for job, variant, post in stale_jobs:
+            job.status = "unknown"
+            job.last_error = (
+                "Worker did not confirm the publishing result before its recovery timeout. "
+                "Check Instagram before attempting another publish."
+            )
+            job.finished_at = now
+            variant.status = "unknown"
+            post.status = "unknown"
+            recovered += 1
+        if recovered:
+            await db.commit()
+    return {"recovered": recovered}
+
+
+
+
 class WorkerSettings:
     functions = [worker_health_check, process_scheduled_posts]
-    cron_jobs = [cron(process_scheduled_posts, minute=set(range(60)), run_at_startup=True)]
+    cron_jobs = [
+        cron(process_scheduled_posts, minute=set(range(60)), run_at_startup=True),
+        cron(recover_stale_publishing_jobs, minute=set(range(60))),
+    ]
     on_startup = startup
     on_shutdown = shutdown
     redis_settings = RedisSettings.from_dsn(settings.redis_url)
