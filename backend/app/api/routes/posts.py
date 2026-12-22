@@ -525,9 +525,10 @@ async def publish_post_now(
             detail="Connection to Meta was interrupted. Publishing status is unknown; check Instagram before retrying.",
         ) from None
     except HTTPException:
-        post.status = "failed"
-        variant.status = "failed"
-        await db.commit()
+        if post.status != "unknown":
+            post.status = "failed"
+            variant.status = "failed"
+            await db.commit()
         raise
 
     post.status = "published"
