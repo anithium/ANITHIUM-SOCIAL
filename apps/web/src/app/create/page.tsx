@@ -269,7 +269,7 @@ export default function CreatePostPage() {
               </div>
             </form>
             <p className="mt-6 rounded-xl bg-violet-50 p-4 text-xs leading-5 text-violet-800">
-              Instant publishing currently supports one JPEG image per Instagram post. Keep your public HTTPS media tunnel running before publishing.
+              Instagram publishing supports one JPEG image or one MP4 Reel per post. Keep your public HTTPS media tunnel running while Meta fetches the media.
             </p>
           </section>
 
