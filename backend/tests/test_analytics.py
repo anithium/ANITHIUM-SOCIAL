@@ -33,8 +33,8 @@ def test_utc_bounds_reject_reversed_range() -> None:
     [
         ("=1+1", "'=1+1"),
         ("  +SUM(A1:A2)", "'  +SUM(A1:A2)"),
-        ("\\t=1+1", "'\\t=1+1"),
-        ("\\r@SUM(A1:A2)", "'\\r@SUM(A1:A2)"),
+        ("\t=1+1", "'\t=1+1"),
+        ("\r@SUM(A1:A2)", "'\r@SUM(A1:A2)"),
         ("-cmd|' /C calc'!A0", "'-cmd|' /C calc'!A0"),
         ("@SUM(A1:A2)", "'@SUM(A1:A2)"),
         ("Instagram:anithium", "Instagram:anithium"),
