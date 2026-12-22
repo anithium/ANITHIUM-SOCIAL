@@ -57,13 +57,6 @@ async def analytics_overview(
     if end:
         job_filters.append(func.coalesce(PublishingJob.finished_at, PublishingJob.scheduled_at) < end)
 
-    job_base = (
-        select(PublishingJob, PostVariant, SocialAccount)
-        .join(PostVariant, PostVariant.id == PublishingJob.post_variant_id)
-        .join(Post, Post.id == PostVariant.post_id)
-        .join(SocialAccount, SocialAccount.id == PostVariant.social_account_id)
-        .where(*job_filters)
-    )
     job_counts_result = await db.execute(
         select(PublishingJob.status, func.count(PublishingJob.id))
         .select_from(PublishingJob)
