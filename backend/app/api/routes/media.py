@@ -3,6 +3,9 @@ import os
 import tempfile
 from pathlib import Path
 from uuid import UUID, uuid4
+from urllib.parse import urlencode
+
+from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
 from fastapi.responses import FileResponse
@@ -43,6 +46,70 @@ def storage_path(storage_key: str) -> Path:
     if candidate.parent != root:
         raise HTTPException(status_code=404, detail="Media file not found")
     return candidate
+
+
+_PUBLIC_MEDIA_TOKEN_MAX_AGE = 7 * 24 * 60 * 60
+
+
+def _public_media_serializer() -> URLSafeTimedSerializer:
+    return URLSafeTimedSerializer(settings.app_secret_key, salt="anithium-public-media-v1")
+
+
+def create_public_media_url(workspace_id: UUID, asset_id: UUID) -> str:
+    """Create a short-lived signed URL that Meta can fetch without an app session."""
+    base_url = settings.public_api_base_url.rstrip("/")
+    if not base_url.startswith("https://"):
+        raise HTTPException(
+            status_code=503,
+            detail="Public HTTPS media delivery is not configured. Set PUBLIC_API_BASE_URL.",
+        )
+    token = _public_media_serializer().dumps(
+        {"workspace_id": str(workspace_id), "asset_id": str(asset_id)}
+    )
+    query = urlencode({"token": token})
+    return (
+        f"{base_url}/api/v1/workspaces/{workspace_id}/media/"
+        f"{asset_id}/public?{query}"
+    )
+
+
+@router.get("/{asset_id}/public")
+async def get_public_media_content(
+    workspace_id: UUID,
+    asset_id: UUID,
+    token: str,
+    db: AsyncSession = Depends(get_db),
+) -> FileResponse:
+    """Public, time-limited media URL for Meta's media fetcher; no session cookie required."""
+    try:
+        payload = _public_media_serializer().loads(token, max_age=_PUBLIC_MEDIA_TOKEN_MAX_AGE)
+    except (BadSignature, SignatureExpired):
+        raise HTTPException(status_code=403, detail="Media link is invalid or expired") from None
+
+    if payload.get("workspace_id") != str(workspace_id) or payload.get("asset_id") != str(asset_id):
+        raise HTTPException(status_code=403, detail="Media link is invalid or expired")
+
+    result = await db.execute(
+        select(MediaAsset).where(
+            MediaAsset.id == asset_id,
+            MediaAsset.workspace_id == workspace_id,
+        )
+    )
+    asset = result.scalar_one_or_none()
+    if asset is None:
+        raise HTTPException(status_code=404, detail="Media file not found")
+    path = storage_path(asset.storage_key)
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="Media file is missing from storage")
+    return FileResponse(
+        path=path,
+        media_type=asset.content_type,
+        headers={
+            "Content-Disposition": "inline; filename=" + asset.storage_key,
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "private, max-age=300",
+        },
+    )
 
 
 @router.get("")
