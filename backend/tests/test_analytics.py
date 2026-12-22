@@ -25,3 +25,21 @@ def test_utc_bounds_reject_reversed_range() -> None:
         _utc_bounds(date(2026, 12, 8), date(2026, 12, 1))
 
     assert exc_info.value.status_code == 422
+
+
+
+@pytest.mark.parametrize(
+    "value, expected",
+    [
+        ("=1+1", "'=1+1"),
+        ("  +SUM(A1:A2)", "'  +SUM(A1:A2)"),
+        ("-cmd|' /C calc'!A0", "'-cmd|' /C calc'!A0"),
+        ("@SUM(A1:A2)", "'@SUM(A1:A2)"),
+        ("Instagram:anithium", "Instagram:anithium"),
+        (123, 123),
+    ],
+)
+def test_csv_safe_cell_neutralizes_formula_prefixes(value: object, expected: object) -> None:
+    from app.api.routes.analytics import _csv_safe_cell
+
+    assert _csv_safe_cell(value) == expected
