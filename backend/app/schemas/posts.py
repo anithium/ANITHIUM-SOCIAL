@@ -35,5 +35,9 @@ class PostResponse(BaseModel):
     scheduled_at: datetime | None
     timezone: str
     published_at: datetime | None
+    approval_status: str = "not_required"
+    submitted_at: datetime | None = None
+    reviewed_at: datetime | None = None
+    review_comment: str | None = None
     created_at: datetime
     updated_at: datetime
