@@ -1,8 +1,15 @@
+from datetime import datetime, timezone
 from typing import Any
 
+from arq import cron
 from arq.connections import RedisSettings
+from fastapi import HTTPException
+from sqlalchemy import select
 
+from app.api.routes.posts import publish_post_now
 from app.core.config import settings
+from app.db.models import Post, PostVariant, PublishingJob, User
+from app.db.session import SessionFactory
 
 
 async def startup(_: dict[str, Any]) -> None:
@@ -16,17 +23,71 @@ async def shutdown(_: dict[str, Any]) -> None:
 
 
 async def worker_health_check(_: dict[str, Any]) -> dict[str, str]:
-    """Minimal registered task so the ARQ worker can start cleanly.
-
-    Publishing jobs will be added here as the scheduling pipeline is implemented.
-    """
     return {"status": "ok"}
 
 
+async def process_scheduled_posts(ctx: dict[str, Any]) -> dict[str, int]:
+    """Claim and publish due jobs; PostgreSQL locks prevent two workers claiming one job."""
+    processed = 0
+    async with SessionFactory() as db:
+        result = await db.execute(
+            select(PublishingJob, PostVariant, Post, User)
+            .join(PostVariant, PostVariant.id == PublishingJob.post_variant_id)
+            .join(Post, Post.id == PostVariant.post_id)
+            .join(User, User.id == Post.created_by)
+            .where(
+                PublishingJob.status == "scheduled",
+                PublishingJob.scheduled_at <= datetime.now(timezone.utc),
+                Post.status == "scheduled",
+            )
+            .order_by(PublishingJob.scheduled_at.asc())
+            .limit(10)
+            .with_for_update(skip_locked=True, of=PublishingJob)
+        )
+        due_jobs = result.all()
+        for job, variant, post, user in due_jobs:
+            job.status = "processing"
+            job.attempts += 1
+            job.started_at = datetime.now(timezone.utc)
+        await db.commit()
+
+        for job, variant, post, user in due_jobs:
+            try:
+                await publish_post_now(post.workspace_id, post.id, user, db)
+                job.status = "published"
+                job.finished_at = datetime.now(timezone.utc)
+                job.last_error = None
+                processed += 1
+            except HTTPException as exc:
+                await db.rollback()
+                job_result = await db.execute(
+                    select(PublishingJob).where(PublishingJob.id == job.id)
+                )
+                current_job = job_result.scalar_one_or_none()
+                if current_job is not None:
+                    current_job.status = "failed" if exc.status_code < 500 else "unknown"
+                    current_job.last_error = str(exc.detail)[:2000]
+                    current_job.finished_at = datetime.now(timezone.utc)
+                    await db.commit()
+            except Exception:
+                await db.rollback()
+                job_result = await db.execute(
+                    select(PublishingJob).where(PublishingJob.id == job.id)
+                )
+                current_job = job_result.scalar_one_or_none()
+                if current_job is not None:
+                    current_job.status = "unknown"
+                    current_job.last_error = "Unexpected worker error; verify Instagram before retrying."
+                    current_job.finished_at = datetime.now(timezone.utc)
+                    await db.commit()
+    return {"processed": processed, "claimed": len(due_jobs)}
+
+
 class WorkerSettings:
-    functions = [worker_health_check]
+    functions = [worker_health_check, process_scheduled_posts]
+    cron_jobs = [cron(process_scheduled_posts, minute=set(range(60)), run_at_startup=True)]
     on_startup = startup
     on_shutdown = shutdown
     redis_settings = RedisSettings.from_dsn(settings.redis_url)
     max_jobs = 10
-    job_timeout = 300
+    job_timeout = 600
