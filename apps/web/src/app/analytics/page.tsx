@@ -124,7 +124,7 @@ export default function AnalyticsPage() {
             <input type="date" value={until} min={since || undefined} onChange={(event) => setUntil(event.target.value)} className="h-10 rounded-lg border border-slate-200 px-3 text-sm font-normal" />
           </label>
           <button type="button" onClick={() => { setSince(""); setUntil(""); }} className="h-10 rounded-lg border border-slate-200 px-4 text-xs font-semibold text-slate-600 hover:bg-slate-50">Clear dates</button>
-          <a href={`${process.env.NEXT_PUBLIC_API_URL || "http://localhost:8001"}/api/v1/workspaces/${workspaceId}/analytics/export.csv${since || until ? `?${new URLSearchParams({ ...(since ? { since } : {}), ...(until ? { until } : {}) }).toString()}` : ""}`} className="inline-flex h-10 items-center rounded-lg bg-violet-600 px-4 text-xs font-semibold text-white hover:bg-violet-700" aria-disabled={!workspaceId}>Export CSV</a>
+          {workspaceId && <a href={`${process.env.NEXT_PUBLIC_API_URL || "http://localhost:8001"}/api/v1/workspaces/${workspaceId}/analytics/export.csv${since || until ? `?${new URLSearchParams({ ...(since ? { since } : {}), ...(until ? { until } : {}) }).toString()}` : ""}`} className="inline-flex h-10 items-center rounded-lg bg-violet-600 px-4 text-xs font-semibold text-white hover:bg-violet-700">Export CSV</a>}
           <p className="ml-auto text-xs text-slate-400">Date filters use UTC calendar days.</p>
         </section>
 
