@@ -16,12 +16,44 @@ from app.db.models import SocialAccount, User
 from app.db.session import get_db
 
 router = APIRouter(prefix="/integrations/instagram", tags=["integrations"])
-_STATE_COOKIE = "anithium_ig_oauth_state"
-_SCOPES = "instagram_business_basic,instagram_business_content_publish"
+_STATE_COOKIE = "anithium_ig_unified_state"
+_REQUIRED_PERMISSIONS = ["instagram_basic", "instagram_content_publish"]
 
 
 def _state_serializer() -> URLSafeTimedSerializer:
-    return URLSafeTimedSerializer(settings.app_secret_key, salt="instagram-oauth-state-v1")
+    return URLSafeTimedSerializer(settings.app_secret_key, salt="instagram-unified-login-v1")
+
+
+def _graph_url(path: str) -> str:
+    version = settings.meta_graph_api_version.strip("/")
+    return f"https://graph.facebook.com/{version}/{path.lstrip('/')}"
+
+
+def _build_authorization_url(state: str) -> str:
+    params = {
+        "client_id": settings.meta_app_id,
+        "redirect_uri": settings.meta_redirect_uri,
+        "response_type": "code",
+        "config_id": settings.meta_login_config_id,
+        "override_default_response_type": "true",
+        "state": state,
+    }
+    return f"https://www.facebook.com/{settings.meta_graph_api_version}/dialog/oauth?{urlencode(params)}"
+
+
+async def _response_json(response: httpx.Response, operation: str) -> dict[str, object]:
+    if response.is_error:
+        # Never forward provider response bodies: they can contain sensitive diagnostics.
+        raise HTTPException(status_code=502, detail=f"Meta {operation} failed.")
+    try:
+        payload = response.json()
+    except ValueError:
+        raise HTTPException(status_code=502, detail=f"Meta returned an invalid response during {operation}.") from None
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=502, detail=f"Meta returned an unexpected response during {operation}.")
+    if "error" in payload:
+        raise HTTPException(status_code=502, detail=f"Meta {operation} failed.")
+    return payload
 
 
 @router.get("/connect")
@@ -31,12 +63,18 @@ async def connect_instagram(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, str]:
-    if not settings.meta_app_id or not settings.meta_app_secret:
-        raise HTTPException(status_code=503, detail="Instagram integration is not configured. Add Meta app credentials first.")
-    await require_workspace_member(workspace_id, user, db)
+    if not settings.meta_app_id or not settings.meta_app_secret or not settings.meta_login_config_id:
+        raise HTTPException(
+            status_code=503,
+            detail="Instagram Unified Login is not configured. Set Meta app credentials and the login configuration ID.",
+        )
     if not settings.app_encryption_key:
         raise HTTPException(status_code=503, detail="Secure token encryption is not configured.")
-    state = _state_serializer().dumps({"user_id": str(user.id), "workspace_id": str(workspace_id)})
+    await require_workspace_member(workspace_id, user, db)
+
+    state = _state_serializer().dumps(
+        {"user_id": str(user.id), "workspace_id": str(workspace_id)}
+    )
     response.set_cookie(
         key=_STATE_COOKIE,
         value=state,
@@ -46,16 +84,7 @@ async def connect_instagram(
         samesite="lax",
         path="/api/v1/integrations/instagram",
     )
-    params = {
-        "client_id": settings.meta_app_id,
-        "redirect_uri": settings.meta_redirect_uri,
-        "response_type": "code",
-        "scope": _SCOPES,
-        "state": state,
-        "enable_fb_login": "0",
-        "force_authentication": "1",
-    }
-    return {"authorization_url": "https://www.instagram.com/oauth/authorize?" + urlencode(params)}
+    return {"authorization_url": _build_authorization_url(state)}
 
 
 @router.get("/callback")
@@ -66,103 +95,122 @@ async def instagram_callback(
     error: str | None = None,
     db: AsyncSession = Depends(get_db),
 ) -> RedirectResponse:
-    cookie_state = request.cookies.get(_STATE_COOKIE)
     if error:
         raise HTTPException(status_code=400, detail="Instagram authorization was not completed.")
+    cookie_state = request.cookies.get(_STATE_COOKIE)
     if not code or not state or not cookie_state or state != cookie_state:
         raise HTTPException(status_code=400, detail="Invalid Instagram authorization state.")
+
     try:
         state_data = _state_serializer().loads(state, max_age=600)
         workspace_id = UUID(state_data["workspace_id"])
         state_user_id = UUID(state_data["user_id"])
     except (BadSignature, SignatureExpired, KeyError, ValueError, TypeError):
         raise HTTPException(status_code=400, detail="Instagram authorization state is invalid or expired.") from None
+
     user = await db.get(User, state_user_id)
     if user is None or not user.is_active:
         raise HTTPException(status_code=403, detail="The account that started Instagram authorization is unavailable.")
     await require_workspace_member(workspace_id, user, db)
-    if not settings.meta_app_id or not settings.meta_app_secret or not settings.app_encryption_key:
-        raise HTTPException(status_code=503, detail="Instagram integration is not fully configured.")
 
-    timeout = httpx.Timeout(15.0, connect=5.0)
-    async with httpx.AsyncClient(timeout=timeout, follow_redirects=False) as client:
-        token_response = await client.post(
-            "https://api.instagram.com/oauth/access_token",
-            data={
-                "client_id": settings.meta_app_id,
-                "client_secret": settings.meta_app_secret,
-                "grant_type": "authorization_code",
-                "redirect_uri": settings.meta_redirect_uri,
-                "code": code,
-            },
+    if not settings.meta_app_id or not settings.meta_app_secret or not settings.meta_login_config_id:
+        raise HTTPException(status_code=503, detail="Instagram Unified Login is not fully configured.")
+    if not settings.app_encryption_key:
+        raise HTTPException(status_code=503, detail="Secure token encryption is not configured.")
+
+    timeout = httpx.Timeout(20.0, connect=5.0)
+    try:
+        async with httpx.AsyncClient(timeout=timeout, follow_redirects=False) as client:
+            token_response = await client.get(
+                _graph_url("/oauth/access_token"),
+                params={
+                    "client_id": settings.meta_app_id,
+                    "client_secret": settings.meta_app_secret,
+                    "redirect_uri": settings.meta_redirect_uri,
+                    "code": code,
+                },
+            )
+            token_data = await _response_json(token_response, "authorization code exchange")
+            access_token = token_data.get("access_token")
+            if not isinstance(access_token, str) or not access_token:
+                raise HTTPException(status_code=502, detail="Meta did not return a valid access token.")
+
+            # Unified Login returns a business integration system-user token.
+            # The /me edge identifies the system user; this edge lists only Instagram
+            # assets explicitly shared with this app during the business authorization.
+            accounts_response = await client.get(
+                _graph_url("/me/assigned_instagram_accounts"),
+                params={
+                    "fields": "id,username",
+                    "access_token": access_token,
+                },
+            )
+            accounts_data = await _response_json(accounts_response, "Instagram account discovery")
+    except httpx.TimeoutException:
+        raise HTTPException(status_code=504, detail="Meta did not respond in time. Please retry the connection.") from None
+    except httpx.RequestError:
+        raise HTTPException(status_code=502, detail="Unable to reach Meta. Please retry the connection.") from None
+
+    assigned_accounts = accounts_data.get("data")
+    if not isinstance(assigned_accounts, list) or not assigned_accounts:
+        raise HTTPException(
+            status_code=422,
+            detail="No Instagram account was shared with this app. Reconnect and select an Instagram professional account.",
         )
-        if token_response.is_error:
-            raise HTTPException(status_code=502, detail="Instagram authorization code exchange failed.")
-        token_data = token_response.json()
-        short_token = token_data.get("access_token")
-        if not isinstance(short_token, str) or not short_token:
-            raise HTTPException(status_code=502, detail="Instagram did not return a valid access token.")
 
-        long_response = await client.get(
-            "https://graph.instagram.com/access_token",
-            params={
-                "grant_type": "ig_exchange_token",
-                "client_secret": settings.meta_app_secret,
-                "access_token": short_token,
-            },
-        )
-        if long_response.is_error:
-            raise HTTPException(status_code=502, detail="Instagram long-lived token exchange failed.")
-        long_data = long_response.json()
-        access_token = long_data.get("access_token")
-        if not isinstance(access_token, str) or not access_token:
-            raise HTTPException(status_code=502, detail="Instagram did not return a long-lived access token.")
-
-        profile_response = await client.get(
-            "https://graph.instagram.com/me",
-            params={"fields": "user_id,username", "access_token": access_token},
-        )
-        if profile_response.is_error:
-            raise HTTPException(status_code=502, detail="Unable to retrieve the authorized Instagram profile.")
-        profile = profile_response.json()
-
-    provider_id = str(profile.get("user_id") or profile.get("id") or "")
-    username = profile.get("username")
-    if not provider_id or not isinstance(username, str) or not username:
-        raise HTTPException(status_code=502, detail="Instagram profile response was incomplete.")
-
-    expires_in = long_data.get("expires_in")
-    expires_at = datetime.now(timezone.utc) + timedelta(seconds=int(expires_in)) if isinstance(expires_in, (int, float)) else None
-    result = await db.execute(
-        select(SocialAccount).where(
-            SocialAccount.workspace_id == workspace_id,
-            SocialAccount.platform == "instagram",
-            SocialAccount.provider_account_id == provider_id,
-        )
+    encrypted_token = encrypt_secret(access_token)
+    expires_in = token_data.get("expires_in")
+    expires_at = (
+        datetime.now(timezone.utc) + timedelta(seconds=int(expires_in))
+        if isinstance(expires_in, (int, float)) and expires_in > 0
+        else None
     )
-    account = result.scalar_one_or_none()
-    encrypted = encrypt_secret(access_token)
-    if account is None:
-        account = SocialAccount(
-            workspace_id=workspace_id,
-            platform="instagram",
-            provider_account_id=provider_id,
-            account_name="@" + username,
-            access_token_encrypted=encrypted,
-            token_expires_at=expires_at,
-            scopes=["instagram_business_basic", "instagram_business_content_publish"],
-            status="active",
+
+    saved_count = 0
+    for item in assigned_accounts:
+        if not isinstance(item, dict):
+            continue
+        provider_id = str(item.get("id") or "")
+        username = item.get("username")
+        if not provider_id or not isinstance(username, str) or not username:
+            continue
+
+        result = await db.execute(
+            select(SocialAccount).where(
+                SocialAccount.workspace_id == workspace_id,
+                SocialAccount.platform == "instagram",
+                SocialAccount.provider_account_id == provider_id,
+            )
         )
-        db.add(account)
-    else:
-        account.account_name = "@" + username
-        account.access_token_encrypted = encrypted
-        account.token_expires_at = expires_at
-        account.scopes = ["instagram_business_basic", "instagram_business_content_publish"]
-        account.status = "active"
+        account = result.scalar_one_or_none()
+        if account is None:
+            account = SocialAccount(
+                workspace_id=workspace_id,
+                platform="instagram",
+                provider_account_id=provider_id,
+                account_name="@" + username.lstrip("@"),
+                access_token_encrypted=encrypted_token,
+                token_expires_at=expires_at,
+                scopes=_REQUIRED_PERMISSIONS,
+                status="active",
+            )
+            db.add(account)
+        else:
+            account.account_name = "@" + username.lstrip("@")
+            account.access_token_encrypted = encrypted_token
+            account.token_expires_at = expires_at
+            account.scopes = _REQUIRED_PERMISSIONS
+            account.status = "active"
+        saved_count += 1
+
+    if saved_count == 0:
+        raise HTTPException(status_code=502, detail="Meta did not return usable Instagram account details.")
+
     await db.commit()
-    await db.refresh(account)
-    redirect = RedirectResponse(url=settings.frontend_url.rstrip("/") + "/accounts?connected=instagram", status_code=303)
+    redirect = RedirectResponse(
+        url=settings.frontend_url.rstrip("/") + "/accounts?connected=instagram",
+        status_code=303,
+    )
     redirect.delete_cookie(
         key=_STATE_COOKIE,
         path="/api/v1/integrations/instagram",
