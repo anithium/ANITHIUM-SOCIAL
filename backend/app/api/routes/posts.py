@@ -1,5 +1,6 @@
 from uuid import UUID
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from pydantic import BaseModel, Field
 from sqlalchemy import select
@@ -8,6 +9,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import get_current_user, require_workspace_member
 from app.db.models import MediaAsset, Post, PostMedia, PostVariant, SocialAccount, User
 from app.db.session import get_db
+from app.core.config import settings
+from app.core.security import decrypt_secret
+from app.api.routes.media import create_public_media_url
 from app.schemas.posts import PostCreateRequest, PostResponse, PostUpdateRequest
 
 router = APIRouter(prefix="/workspaces/{workspace_id}/posts", tags=["posts"])
@@ -358,3 +362,129 @@ async def delete_post_variant(
     await db.delete(variant)
     await db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post("/{post_id}/publish")
+async def publish_post_now(
+    workspace_id: UUID,
+    post_id: UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, object]:
+    """Publish one JPEG image post to a connected Instagram professional account."""
+    await require_workspace_member(workspace_id, user, db)
+    post = await get_workspace_post(workspace_id, post_id, db)
+    if post.status != "draft":
+        raise HTTPException(status_code=409, detail="Only draft posts can be published")
+
+    variants_result = await db.execute(
+        select(PostVariant, SocialAccount)
+        .join(SocialAccount, SocialAccount.id == PostVariant.social_account_id)
+        .where(
+            PostVariant.post_id == post_id,
+            SocialAccount.workspace_id == workspace_id,
+            SocialAccount.status == "active",
+        )
+    )
+    targets = variants_result.all()
+    if len(targets) != 1:
+        raise HTTPException(
+            status_code=422,
+            detail="Add exactly one active Instagram account variant before publishing.",
+        )
+    variant, account = targets[0]
+    if account.platform != "instagram":
+        raise HTTPException(status_code=422, detail="This publishing endpoint currently supports Instagram only.")
+
+    media_result = await db.execute(
+        select(PostMedia, MediaAsset)
+        .join(MediaAsset, MediaAsset.id == PostMedia.media_asset_id)
+        .where(
+            PostMedia.post_id == post_id,
+            MediaAsset.workspace_id == workspace_id,
+        )
+        .order_by(PostMedia.position.asc(), PostMedia.created_at.asc())
+    )
+    media_items = media_result.all()
+    if len(media_items) != 1:
+        raise HTTPException(status_code=422, detail="Instagram image publishing currently requires exactly one image.")
+    _, asset = media_items[0]
+    if asset.content_type != "image/jpeg":
+        raise HTTPException(status_code=422, detail="Instagram image publishing currently requires a JPEG image.")
+    if not settings.public_api_base_url.startswith("https://"):
+        raise HTTPException(status_code=503, detail="Public HTTPS media delivery is not configured.")
+
+    try:
+        access_token = decrypt_secret(account.access_token_encrypted)
+    except (ValueError, RuntimeError):
+        raise HTTPException(status_code=503, detail="The connected Instagram credential cannot be read. Reconnect the account.") from None
+
+    # Persist the transition before calling Meta so concurrent requests cannot publish twice.
+    post.status = "publishing"
+    variant.status = "publishing"
+    await db.commit()
+
+    media_url = create_public_media_url(workspace_id, asset.id)
+    base = f"https://graph.facebook.com/{settings.meta_graph_api_version}"
+    timeout = httpx.Timeout(60.0, connect=10.0)
+    try:
+        async with httpx.AsyncClient(timeout=timeout, follow_redirects=False) as client:
+            container_response = await client.post(
+                f"{base}/{account.provider_account_id}/media",
+                data={
+                    "image_url": media_url,
+                    "caption": variant.caption or post.caption,
+                    "access_token": access_token,
+                },
+            )
+            container_data = await _response_json(container_response, "media container creation")
+            creation_id = container_data.get("id")
+            if not isinstance(creation_id, str) or not creation_id:
+                raise HTTPException(status_code=502, detail="Meta did not return a media container ID.")
+
+            publish_response = await client.post(
+                f"{base}/{account.provider_account_id}/media_publish",
+                data={
+                    "creation_id": creation_id,
+                    "access_token": access_token,
+                },
+            )
+            publish_data = await _response_json(publish_response, "media publishing")
+            provider_post_id = publish_data.get("id")
+            if not isinstance(provider_post_id, str) or not provider_post_id:
+                raise HTTPException(status_code=502, detail="Meta did not confirm the published media ID.")
+    except httpx.TimeoutException:
+        post.status = "unknown"
+        variant.status = "unknown"
+        await db.commit()
+        raise HTTPException(
+            status_code=504,
+            detail="Meta timed out. Publishing status is unknown; check Instagram before retrying to avoid duplicate posts.",
+        ) from None
+    except httpx.RequestError:
+        post.status = "unknown"
+        variant.status = "unknown"
+        await db.commit()
+        raise HTTPException(
+            status_code=502,
+            detail="Connection to Meta was interrupted. Publishing status is unknown; check Instagram before retrying.",
+        ) from None
+    except HTTPException:
+        post.status = "failed"
+        variant.status = "failed"
+        await db.commit()
+        raise
+
+    from datetime import datetime, timezone
+
+    post.status = "published"
+    post.published_at = datetime.now(timezone.utc)
+    variant.status = "published"
+    await db.commit()
+    return {
+        "status": "published",
+        "post_id": str(post.id),
+        "social_account": account.account_name,
+        "provider_post_id": provider_post_id,
+        "published_at": post.published_at,
+    }
