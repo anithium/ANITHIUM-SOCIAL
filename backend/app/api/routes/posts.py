@@ -20,14 +20,42 @@ router = APIRouter(prefix="/workspaces/{workspace_id}/posts", tags=["posts"])
 
 
 async def _meta_response_json(response: httpx.Response, operation: str) -> dict[str, object]:
-    if response.is_error:
-        raise HTTPException(status_code=502, detail=f"Meta {operation} failed.")
     try:
         payload = response.json()
     except ValueError:
-        raise HTTPException(status_code=502, detail=f"Meta returned an invalid response during {operation}.") from None
-    if not isinstance(payload, dict) or "error" in payload:
-        raise HTTPException(status_code=502, detail=f"Meta {operation} failed.")
+        if response.is_error:
+            raise HTTPException(
+                status_code=502,
+                detail=f"Meta {operation} failed with HTTP {response.status_code} and returned a non-JSON response.",
+            ) from None
+        raise HTTPException(
+            status_code=502,
+            detail=f"Meta returned an invalid response during {operation}.",
+        ) from None
+
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=502, detail=f"Meta returned an unexpected response during {operation}.")
+
+    error = payload.get("error")
+    if response.is_error or isinstance(error, dict):
+        if isinstance(error, dict):
+            code = error.get("code")
+            subcode = error.get("error_subcode")
+            message = error.get("message")
+            error_type = error.get("type")
+            details = []
+            if error_type:
+                details.append(str(error_type)[:100])
+            if code is not None:
+                details.append(f"code={str(code)[:30]}")
+            if subcode is not None:
+                details.append(f"subcode={str(subcode)[:30]}")
+            if message:
+                details.append(str(message)[:1000])
+            reason = "; ".join(details) or "Meta returned an unspecified API error"
+        else:
+            reason = f"HTTP {response.status_code}"
+        raise HTTPException(status_code=502, detail=f"Meta {operation} failed: {reason}")
     return payload
 
 
