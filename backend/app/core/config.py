@@ -25,6 +25,7 @@ class Settings(BaseSettings):
     api_cors_origins: str = "http://localhost:3001"
     trusted_proxy_ips: str = ""
     media_storage_path: str = "/app/uploads"
+    public_api_base_url: str = ""
     media_max_file_size_bytes: int = 104857600
 
     meta_app_id: str = ""
@@ -48,6 +49,8 @@ class Settings(BaseSettings):
                 raise ValueError("DATABASE_URL must use a unique production database password")
             if not self.app_encryption_key:
                 raise ValueError("APP_ENCRYPTION_KEY is required in production")
+            if not self.public_api_base_url.startswith("https://"):
+                raise ValueError("PUBLIC_API_BASE_URL must use HTTPS in production")
             try:
                 Fernet(self.app_encryption_key.encode())
             except (ValueError, TypeError) as exc:
