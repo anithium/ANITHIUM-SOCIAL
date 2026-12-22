@@ -22,6 +22,7 @@ export default function AccountsPage() {
   const [accounts, setAccounts] = useState<ConnectedAccount[]>([]);
   const [loading, setLoading] = useState(true);
   const [connecting, setConnecting] = useState(false);
+  const [disconnecting, setDisconnecting] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
@@ -64,6 +65,32 @@ export default function AccountsPage() {
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to start Instagram authorization.");
       setConnecting(false);
+    }
+  }
+
+  async function disconnectAccount(account: ConnectedAccount) {
+    if (!workspaceId || !window.confirm(
+      "Disconnect " + account.account_name + "? The saved credential will be cleared. Publishing history will remain.",
+    )) return;
+
+    setDisconnecting(account.id);
+    setError("");
+    setNotice("");
+    try {
+      await apiRequest<void>(
+        "/workspaces/" + workspaceId + "/social-accounts/" + account.id,
+        { method: "DELETE" },
+      );
+      setAccounts((current) => current.map((item) =>
+        item.id === account.id
+          ? { ...item, status: "disconnected", token_expires_at: null }
+          : item,
+      ));
+      setNotice(account.account_name + " has been disconnected. Publishing history was preserved.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to disconnect this account.");
+    } finally {
+      setDisconnecting("");
     }
   }
 
@@ -123,7 +150,31 @@ export default function AccountsPage() {
                     <p className="text-sm font-semibold text-slate-800">{account.account_name}</p>
                     <p className="mt-1 text-xs capitalize text-slate-500">{account.platform} · {account.status}</p>
                   </div>
-                  <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-700">Connected</span>
+                  <div className="flex items-center gap-3">
+                    <span className={account.status === "active" ? "rounded-full bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-700" : "rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-600"}>
+                      {account.status === "active" ? "Connected" : "Disconnected"}
+                    </span>
+                    {account.status === "active" && (
+                      <button
+                        type="button"
+                        onClick={() => disconnectAccount(account)}
+                        disabled={disconnecting === account.id}
+                        className="rounded-lg border border-red-200 px-3 py-2 text-xs font-semibold text-red-700 transition hover:bg-red-50 disabled:opacity-50"
+                      >
+                        {disconnecting === account.id ? "Disconnecting…" : "Disconnect"}
+                      </button>
+                    )}
+                    {account.status !== "active" && (
+                      <button
+                        type="button"
+                        onClick={connectInstagram}
+                        disabled={connecting}
+                        className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                      >
+                        Reconnect
+                      </button>
+                    )}
+                  </div>
                 </article>
               ))}
             </div>
