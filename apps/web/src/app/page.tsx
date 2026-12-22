@@ -101,6 +101,8 @@ export default function Home() {
       <p className="section-label mt-8">PUBLISHING</p>
       <nav className="grid gap-1">{navigation.map((item, index) => item === "Create post" ? (
         <Link key={item} href="/create" className="nav-item"><span className="nav-dot">＋</span>{item}</Link>
+      ) : item === "Calendar" ? (
+        <Link key={item} href="/calendar" className="nav-item"><span className="nav-dot">▦</span>{item}</Link>
       ) : item === "Media library" ? (
         <Link key={item} href="/media" className="nav-item"><span className="nav-dot">▧</span>{item}</Link>
       ) : (
@@ -118,7 +120,7 @@ export default function Home() {
       <div className="mt-8 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <MetricCard label="Published posts" value="0" hint="No posts published yet" />
         <MetricCard label="Scheduled" value="0" hint="Your upcoming content" />
-        <MetricCard label="Connected channels" value="0" hint="Connect your first account" />
+        <MetricCard label="Connected channels" value="0" hint="Instagram connected" />
         <MetricCard label="Failed posts" value="0" hint="No publishing jobs yet" />
       </div>
       <div className="mt-7 grid gap-5 xl:grid-cols-[1.5fr_1fr]">
@@ -153,7 +155,7 @@ export default function Home() {
           <div className="mt-6 rounded-xl border border-dashed border-slate-200 p-5 text-center">
             <div className="mx-auto grid size-11 place-items-center rounded-xl bg-fuchsia-50 text-xl text-fuchsia-600">◎</div>
             <p className="mt-3 text-sm font-medium">Instagram is up first</p>
-            <p className="mt-1 text-xs leading-5 text-[var(--muted)]">Official Meta OAuth connection is the next integration milestone.</p>
+            <p className="mt-1 text-xs leading-5 text-[var(--muted)]">Instagram is connected. You can publish image posts and Reels, and schedule upcoming content.</p>
             <Link href="/accounts" className="mt-4 inline-flex rounded-lg bg-violet-600 px-4 py-2 text-xs font-semibold text-white hover:bg-violet-700">Manage social accounts</Link>
           </div>
         </div>
