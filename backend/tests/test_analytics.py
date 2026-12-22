@@ -45,3 +45,27 @@ def test_csv_safe_cell_neutralizes_formula_prefixes(value: object, expected: obj
     from app.api.routes.analytics import _csv_safe_cell
 
     assert _csv_safe_cell(value) == expected
+
+def test_normalize_insights_metrics_preserves_lifetime_values() -> None:
+    from app.api.routes.analytics import _normalize_insights_metrics
+
+    metrics = _normalize_insights_metrics([
+        {"name": "views", "title": "Views", "values": [{"value": 1250}]},
+        {"name": "likes", "period": "lifetime", "values": [{"value": 42}]},
+        "invalid-entry",
+    ])
+
+    assert metrics == [
+        {"name": "views", "title": "Views", "description": None, "period": "lifetime", "values": [{"value": 1250}]},
+        {"name": "likes", "title": None, "description": None, "period": "lifetime", "values": [{"value": 42}]},
+    ]
+
+
+def test_normalize_insights_metrics_rejects_unexpected_payload() -> None:
+    from app.api.routes.analytics import _normalize_insights_metrics
+
+    with pytest.raises(HTTPException) as exc_info:
+        _normalize_insights_metrics({"unexpected": "shape"})
+
+    assert exc_info.value.status_code == 502
+
