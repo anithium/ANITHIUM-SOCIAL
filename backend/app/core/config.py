@@ -29,7 +29,8 @@ class Settings(BaseSettings):
     meta_app_id: str = ""
     meta_app_secret: str = ""
     meta_redirect_uri: str = "http://localhost:8001/api/v1/integrations/instagram/callback"
-    instagram_graph_api_version: str = ""
+    meta_login_config_id: str = ""
+    meta_graph_api_version: str = "v27.0"
 
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
