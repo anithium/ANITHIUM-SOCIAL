@@ -22,7 +22,7 @@ def _csv_safe_cell(value: object) -> object:
     """Neutralize spreadsheet formulas in untrusted text exported to CSV."""
     if not isinstance(value, str):
         return value
-    probe = value.lstrip(" \\t\\r\\n")
+    probe = value.lstrip(" \t\r\n")
     if probe.startswith(("=", "+", "-", "@")):
         return "'" + value
     return value
