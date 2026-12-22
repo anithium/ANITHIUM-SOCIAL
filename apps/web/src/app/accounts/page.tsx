@@ -101,7 +101,7 @@ export default function AccountsPage() {
             </button>
           </div>
           <p className="mt-5 rounded-xl bg-violet-50 p-4 text-xs leading-5 text-violet-800">
-            Instagram professional accounts are required for API publishing. Your Meta app must have Instagram Login configured and the required permissions approved for the accounts you intend to connect.
+            Instagram professional accounts are required for API publishing. Your Meta app must have Unified Login configured with the required Instagram permissions and business assets shared during authorization.
           </p>
         </section>
 
