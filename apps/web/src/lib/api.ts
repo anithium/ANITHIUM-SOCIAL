@@ -23,6 +23,10 @@ export type Post = {
   scheduled_at: string | null;
   timezone: string;
   published_at: string | null;
+  approval_status: string;
+  submitted_at: string | null;
+  reviewed_at: string | null;
+  review_comment: string | null;
   created_at: string;
   updated_at: string;
 };
