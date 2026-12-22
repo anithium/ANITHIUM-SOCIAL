@@ -85,9 +85,17 @@ async def process_scheduled_posts(ctx: dict[str, Any]) -> dict[str, int]:
     return {"processed": processed, "claimed": len(due_jobs)}
 
 
+def stale_job_cutoff(now: datetime | None = None) -> datetime:
+    """Return the UTC threshold after which an in-flight job is considered abandoned."""
+    reference = now or datetime.now(timezone.utc)
+    if reference.tzinfo is None or reference.utcoffset() is None:
+        raise ValueError("now must be timezone-aware")
+    return reference.astimezone(timezone.utc) - timedelta(minutes=20)
+
+
 async def recover_stale_publishing_jobs(ctx: dict[str, Any]) -> dict[str, int]:
     """Mark abandoned in-flight publishes as unknown; never retry uncertain provider outcomes."""
-    cutoff = datetime.now(timezone.utc) - timedelta(minutes=20)
+    cutoff = stale_job_cutoff()
     recovered = 0
     async with SessionFactory() as db:
         result = await db.execute(
