@@ -8,7 +8,7 @@ from sqlalchemy import select
 
 from app.api.routes.posts import publish_post_now
 from app.core.config import settings
-from app.db.models import Post, PostVariant, PublishingJob, User
+from app.db.models import Notification, Post, PostVariant, PublishingJob, User
 from app.db.session import SessionFactory
 
 
@@ -58,6 +58,7 @@ async def process_scheduled_posts(ctx: dict[str, Any]) -> dict[str, int]:
                 job.status = "published"
                 job.finished_at = datetime.now(timezone.utc)
                 job.last_error = None
+                db.add(Notification(user_id=post.created_by, workspace_id=post.workspace_id, post_id=post.id, event_type="published", title="Post published", message="Your Instagram post was published successfully."))
                 await db.commit()
                 processed += 1
             except HTTPException as exc:
@@ -70,6 +71,7 @@ async def process_scheduled_posts(ctx: dict[str, Any]) -> dict[str, int]:
                     current_job.status = "failed" if exc.status_code < 500 else "unknown"
                     current_job.last_error = str(exc.detail)[:2000]
                     current_job.finished_at = datetime.now(timezone.utc)
+                    db.add(Notification(user_id=post.created_by, workspace_id=post.workspace_id, post_id=post.id, event_type=current_job.status, title="Publishing needs attention" if current_job.status == "unknown" else "Post publishing failed", message=str(exc.detail)[:500]))
                     await db.commit()
             except Exception:
                 await db.rollback()
@@ -81,6 +83,7 @@ async def process_scheduled_posts(ctx: dict[str, Any]) -> dict[str, int]:
                     current_job.status = "unknown"
                     current_job.last_error = "Unexpected worker error; verify Instagram before retrying."
                     current_job.finished_at = datetime.now(timezone.utc)
+                    db.add(Notification(user_id=post.created_by, workspace_id=post.workspace_id, post_id=post.id, event_type="unknown", title="Publishing needs attention", message="An unexpected worker error occurred. Check Instagram before retrying."))
                     await db.commit()
     return {"processed": processed, "claimed": len(due_jobs)}
 
@@ -122,6 +125,7 @@ async def recover_stale_publishing_jobs(ctx: dict[str, Any]) -> dict[str, int]:
             job.finished_at = now
             variant.status = "unknown"
             post.status = "unknown"
+            db.add(Notification(user_id=post.created_by, workspace_id=post.workspace_id, post_id=post.id, event_type="unknown", title="Publishing result needs checking", message="The worker stopped before confirming this post. Check Instagram before retrying."))
             recovered += 1
         if recovered:
             await db.commit()
