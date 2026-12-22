@@ -18,6 +18,16 @@ router = APIRouter(
 )
 
 
+def _csv_safe_cell(value: object) -> object:
+    """Neutralize spreadsheet formulas in untrusted text exported to CSV."""
+    if not isinstance(value, str):
+        return value
+    probe = value.lstrip(" \\t\\r\\n")
+    if probe.startswith(("=", "+", "-", "@")):
+        return "'" + value
+    return value
+
+
 def _utc_bounds(since: date | None, until: date | None) -> tuple[datetime | None, datetime | None]:
     if since and until and since > until:
         raise HTTPException(status_code=422, detail="since must be on or before until")
@@ -156,22 +166,25 @@ async def export_analytics_csv(
     overview = await analytics_overview(workspace_id, since, until, user, db)
     output = StringIO()
     writer = csv.writer(output)
-    writer.writerow(["section", "name", "value"])
-    writer.writerow(["range", "since", since.isoformat() if since else "all"])
-    writer.writerow(["range", "until", until.isoformat() if until else "all"])
-    writer.writerow(["range", "timezone", "UTC"])
+    def write_row(values: list[object]) -> None:
+        writer.writerow([_csv_safe_cell(value) for value in values])
+
+    write_row(["section", "name", "value"])
+    write_row(["range", "since", since.isoformat() if since else "all"])
+    write_row(["range", "until", until.isoformat() if until else "all"])
+    write_row(["range", "timezone", "UTC"])
 
     for name, value in overview["posts"].items():
-        writer.writerow(["posts", name, value])
+        write_row(["posts", name, value])
     for name, value in overview["publishing"].items():
-        writer.writerow(["publishing", name, value])
+        write_row(["publishing", name, value])
 
     for account in overview["accounts"]:
         account_name = f'{account["platform"]}:{account["account_name"]}'
         jobs = account["jobs"]
         if isinstance(jobs, dict):
             for status, count in jobs.items():
-                writer.writerow([account_name, status, count])
+                write_row([account_name, status, count])
 
     output.seek(0)
     filename = f"anithium-analytics-{workspace_id}.csv"
