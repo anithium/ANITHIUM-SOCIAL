@@ -658,3 +658,44 @@ async def cancel_scheduled_post(
     post.scheduled_at = None
     await db.commit()
     return {"status": "cancelled", "post_id": str(post.id)}
+
+
+@router.get("/publishing-history")
+async def list_publishing_history(
+    workspace_id: UUID,
+    limit: int = Query(default=50, ge=1, le=100),
+    offset: int = Query(default=0, ge=0, le=100_000),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> list[dict[str, object]]:
+    """Return workspace-scoped publishing job history without exposing provider credentials."""
+    await require_workspace_member(workspace_id, user, db)
+    result = await db.execute(
+        select(PublishingJob, PostVariant, Post, SocialAccount)
+        .join(PostVariant, PostVariant.id == PublishingJob.post_variant_id)
+        .join(Post, Post.id == PostVariant.post_id)
+        .join(SocialAccount, SocialAccount.id == PostVariant.social_account_id)
+        .where(Post.workspace_id == workspace_id)
+        .order_by(PublishingJob.created_at.desc(), PublishingJob.id.desc())
+        .limit(limit)
+        .offset(offset)
+    )
+    return [
+        {
+            "id": str(job.id),
+            "post_id": str(post.id),
+            "caption": variant.caption or post.caption,
+            "platform": account.platform,
+            "account_name": account.account_name,
+            "status": job.status,
+            "scheduled_at": job.scheduled_at.isoformat(),
+            "attempts": job.attempts,
+            "max_attempts": job.max_attempts,
+            "provider_post_id": job.provider_post_id,
+            "last_error": job.last_error,
+            "started_at": job.started_at.isoformat() if job.started_at else None,
+            "finished_at": job.finished_at.isoformat() if job.finished_at else None,
+            "created_at": job.created_at.isoformat(),
+        }
+        for job, variant, post, account in result.all()
+    ]
