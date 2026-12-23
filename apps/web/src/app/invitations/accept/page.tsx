@@ -38,7 +38,7 @@ function AcceptInvitationContent() {
       <div className={`mx-auto grid size-12 place-items-center rounded-full text-xl font-semibold ${status === "success" ? "bg-emerald-50 text-emerald-700" : status === "error" ? "bg-rose-50 text-rose-700" : "bg-violet-50 text-violet-700"}`}>{status === "success" ? "✓" : status === "error" ? "!" : "…"}</div>
       <h1 className="mt-5 text-2xl font-semibold text-slate-900">{status === "success" ? "Invitation accepted" : status === "error" ? "Unable to join workspace" : "Accepting invitation"}</h1>
       <p role={status === "error" ? "alert" : "status"} className="mt-3 text-sm leading-6 text-slate-600">{message}</p>
-      {status !== "loading" && <Link href={status === "success" ? "/team" : "/"} className="mt-6 inline-flex rounded-lg bg-violet-600 px-4 py-2.5 text-sm font-semibold text-white">{status === "success" ? "Open team management" : "Back to dashboard"}</Link>}
+      {status === "error" && <Link href={`/login?next=${encodeURIComponent("/invitations/accept?token=" + token)}`} className="mt-5 inline-flex text-sm font-semibold text-violet-600">Sign in with the invited email</Link>}\n      {status !== "loading" && <Link href={status === "success" ? "/team" : "/"} className="mt-6 inline-flex rounded-lg bg-violet-600 px-4 py-2.5 text-sm font-semibold text-white">{status === "success" ? "Open team management" : "Back to dashboard"}</Link>}
     </section>
   </main>;
 }
