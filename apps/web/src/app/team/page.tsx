@@ -10,6 +10,7 @@ type Invitation = { id: string; email: string; role: string; expires_at: string;
 
 export default function TeamPage() {
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
+  const [currentUserId, setCurrentUserId] = useState("");
   const [workspaceId, setWorkspaceId] = useState("");
   const [members, setMembers] = useState<Member[]>([]);
   const [email, setEmail] = useState("");
@@ -25,7 +26,7 @@ export default function TeamPage() {
   const [invitations, setInvitations] = useState<Invitation[]>([]);
   const [inviteBusy, setInviteBusy] = useState(false);
   const [inviteLink, setInviteLink] = useState("");
-  const isOwner = workspaces.find((workspace) => workspace.id === workspaceId)?.owner_id === members.find((member) => member.role === "owner")?.user_id;
+  const isOwner = workspaces.find((workspace) => workspace.id === workspaceId)?.owner_id === currentUserId;
 
   const loadMembers = useCallback(async (id: string) => {
     if (!id) return;
@@ -35,9 +36,10 @@ export default function TeamPage() {
 
   useEffect(() => {
     let active = true;
-    apiRequest<Workspace[]>("/workspaces").then((data) => {
+    Promise.all([apiRequest<Workspace[]>("/workspaces"), apiRequest<{ id: string }>("/auth/me")]).then(([data, currentUser]) => {
       if (!active) return;
       setWorkspaces(data);
+      setCurrentUserId(currentUser.id);
       setWorkspaceId(data[0]?.id || "");
     }).catch((err) => {
       if (active) setError(err instanceof Error ? err.message : "Unable to load workspaces.");
@@ -62,6 +64,20 @@ export default function TeamPage() {
     return () => { active = false; };
   }, [workspaceId]);
 
+
+  useEffect(() => {
+    let active = true;
+    if (workspaceId && isOwner) {
+      apiRequest<Invitation[]>("/workspaces/" + workspaceId + "/invitations").then((data) => {
+        if (active) setInvitations(data);
+      }).catch((err) => {
+        if (active) setError(err instanceof Error ? err.message : "Unable to load invitations.");
+      });
+    } else {
+      setInvitations([]);
+    }
+    return () => { active = false; };
+  }, [workspaceId, isOwner]);
 
   async function updateApprovalRequirement(enabled: boolean) {
     if (!workspaceId) return;
