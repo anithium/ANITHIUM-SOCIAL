@@ -108,10 +108,17 @@ export default function AnalyticsPage() {
         setSocialAccounts(instagramAccounts);
         setSelectedAccountId((current) => instagramAccounts.some((item) => item.id === current) ? current : (instagramAccounts[0]?.id || ""));
         setInsights(null);
+        setInsightsLoading(instagramAccounts.length > 0);
         setInsightsError("");
       })
       .catch((err: unknown) => {
-        if (active) setInsightsError(err instanceof Error ? err.message : "Unable to load connected accounts.");
+        if (active) {
+          setSocialAccounts([]);
+          setSelectedAccountId("");
+          setInsights(null);
+          setInsightsLoading(false);
+          setInsightsError(err instanceof Error ? err.message : "Unable to load connected accounts.");
+        }
       });
     return () => { active = false; };
   }, [workspaceId]);
@@ -123,7 +130,12 @@ export default function AnalyticsPage() {
     if (since) params.set("since", since);
     if (until) params.set("until", until);
     apiRequest<InstagramInsights>(`/workspaces/${workspaceId}/analytics/instagram/${selectedAccountId}?${params.toString()}`)
-      .then((result) => { if (active) setInsights(result); })
+      .then((result) => {
+        if (active) {
+          setInsights(result);
+          setInsightsError("");
+        }
+      })
       .catch((err: unknown) => {
         if (active) {
           setInsights(null);
@@ -234,7 +246,7 @@ export default function AnalyticsPage() {
                 </div>
                 {socialAccounts.length > 0 && (
                   <label className="grid gap-1.5 text-xs font-semibold text-slate-600">Instagram account
-                    <select value={selectedAccountId} onChange={(event) => { setInsights(null); setInsightsLoading(true); setSelectedAccountId(event.target.value); }} className="h-10 min-w-48 rounded-lg border border-slate-200 bg-white px-3 text-sm font-normal">
+                    <select value={selectedAccountId} onChange={(event) => { setInsights(null); setInsightsError(""); setInsightsLoading(Boolean(event.target.value)); setSelectedAccountId(event.target.value); }} className="h-10 min-w-48 rounded-lg border border-slate-200 bg-white px-3 text-sm font-normal">
                       {socialAccounts.map((account) => <option key={account.id} value={account.id}>{account.account_name}</option>)}
                     </select>
                   </label>
