@@ -11,6 +11,8 @@ const navigation = ["Overview", "Analytics", "Calendar", "Create post", "Publish
 
 type NotificationItem = { id: string; event_type: string; title: string; message: string; read_at: string | null; created_at: string };
 type NotificationResponse = { items: NotificationItem[]; unread_count: number };
+type DashboardAnalytics = { posts: { total: number; draft: number; scheduled: number; published: number; failed: number; unknown: number }; publishing: { total_jobs: number; published: number; failed: number; scheduled: number; unknown: number } };
+type DashboardAccount = { id: string; platform: string; status: string };
 
 function MetricCard({ label, value, hint }: { label: string; value: string; hint: string }) {
   return <div className="metric-card">
@@ -34,6 +36,9 @@ export default function Home() {
   const [unreadCount, setUnreadCount] = useState(0);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [notificationBusy, setNotificationBusy] = useState(false);
+  const [dashboardStats, setDashboardStats] = useState<DashboardAnalytics | null>(null);
+  const [connectedChannels, setConnectedChannels] = useState(0);
+  const [statsLoading, setStatsLoading] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -57,6 +62,26 @@ export default function Home() {
     void loadDashboard();
     return () => { active = false; };
   }, [router]);
+
+  useEffect(() => {
+    if (!activeWorkspaceId) return;
+    let active = true;
+    setStatsLoading(true);
+    Promise.all([
+      apiRequest<DashboardAnalytics>(`/workspaces/${activeWorkspaceId}/analytics/overview`),
+      apiRequest<DashboardAccount[]>(`/workspaces/${activeWorkspaceId}/social-accounts`),
+    ]).then(([analytics, accounts]) => {
+      if (!active) return;
+      setDashboardStats(analytics);
+      setConnectedChannels(accounts.filter((account) => account.status === "active").length);
+    }).catch(() => {
+      if (active) {
+        setDashboardStats(null);
+        setConnectedChannels(0);
+      }
+    }).finally(() => { if (active) setStatsLoading(false); });
+    return () => { active = false; };
+  }, [activeWorkspaceId]);
 
   useEffect(() => {
     if (!activeWorkspaceId) return;
@@ -171,10 +196,10 @@ export default function Home() {
         </div>
       </header>
       <div className="mt-8 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <MetricCard label="Published posts" value="0" hint="No posts published yet" />
-        <MetricCard label="Scheduled" value="0" hint="Your upcoming content" />
-        <MetricCard label="Connected channels" value="0" hint="Instagram connected" />
-        <MetricCard label="Failed posts" value="0" hint="No publishing jobs yet" />
+        <MetricCard label="Published posts" value={statsLoading ? "…" : String(dashboardStats?.posts.published ?? 0)} hint="Confirmed published posts" />
+        <MetricCard label="Scheduled" value={statsLoading ? "…" : String(dashboardStats?.publishing.scheduled ?? dashboardStats?.posts.scheduled ?? 0)} hint="Upcoming publishing jobs" />
+        <MetricCard label="Connected channels" value={statsLoading ? "…" : String(connectedChannels)} hint="Active social accounts" />
+        <MetricCard label="Failed posts" value={statsLoading ? "…" : String(dashboardStats?.publishing.failed ?? 0)} hint="Jobs requiring attention" />
       </div>
       <div className="mt-7 grid gap-5 xl:grid-cols-[1.5fr_1fr]">
         <div className="panel-card p-6">
