@@ -81,7 +81,7 @@ export default function CalendarPage() {
     } catch (err) {
       if (version === requestVersion.current) setError(err instanceof Error ? err.message : "Unable to load more posts.");
     } finally {
-      if (version === requestVersion.current) setLoadingMore(false);
+      setLoadingMore(false);
     }
   }
 
