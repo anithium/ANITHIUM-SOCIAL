@@ -191,7 +191,7 @@ export default function TeamPage() {
       <section className="mt-7 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div><h2 className="font-semibold text-slate-900">Mandatory post approval</h2><p className="mt-1 max-w-2xl text-xs leading-5 text-slate-500">When enabled, every post must be approved by an owner or approver before it can be scheduled or published. Only workspace owners can change this setting.</p></div>
-          <label className="flex items-center gap-3 text-sm font-medium text-slate-700"><span>{approvalRequired ? "Enabled" : "Disabled"}</span><input aria-label="Require approval before publishing" type="checkbox" checked={approvalRequired} disabled={approvalSettingsBusy || workspaces.find((workspace) => workspace.id === workspaceId)?.owner_id !== members.find((member) => member.role === "owner")?.user_id} onChange={(event) => void updateApprovalRequirement(event.target.checked)} className="size-5 accent-violet-600" /></label>
+          <label className="flex items-center gap-3 text-sm font-medium text-slate-700"><span>{approvalRequired ? "Enabled" : "Disabled"}</span><input aria-label="Require approval before publishing" type="checkbox" checked={approvalRequired} disabled={approvalSettingsBusy || !isOwner} onChange={(event) => void updateApprovalRequirement(event.target.checked)} className="size-5 accent-violet-600" /></label>
         </div>
       </section>
       <section className="mt-7 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
@@ -228,12 +228,12 @@ export default function TeamPage() {
             {members.map((member) => <div key={member.id} className="flex flex-wrap items-center gap-3 py-4">
               <div className="grid size-10 shrink-0 place-items-center rounded-full bg-violet-100 font-semibold text-violet-700">{(member.full_name || member.email).slice(0, 1).toUpperCase()}</div>
               <div className="min-w-0 flex-1"><p className="truncate text-sm font-medium text-slate-900">{member.full_name || member.email}</p><p className="truncate text-xs text-slate-500">{member.email}</p></div>
-              {member.role === "owner" ? <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-medium capitalize text-slate-700">Owner</span> : <>
+              {member.role === "owner" ? <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-medium capitalize text-slate-700">Owner</span> : isOwner ? <>
                 <select aria-label={`Role for ${member.email}`} value={member.role} disabled={busy} onChange={(event) => void updateMemberRole(member, event.target.value)} className="rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs">
                   <option value="editor">Editor</option><option value="approver">Approver</option><option value="viewer">Viewer</option>
                 </select>
                 <button type="button" disabled={busy} onClick={() => void removeMember(member)} className="text-xs font-semibold text-rose-600 disabled:opacity-50">Remove</button>
-              </>}
+              </> : <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-medium capitalize text-slate-600">{member.role}</span>}
             </div>)}
             {members.length === 0 && <p className="py-8 text-center text-sm text-slate-500">No workspace members found.</p>}
           </div>
