@@ -39,6 +39,10 @@ class WorkspaceMemberRoleUpdateRequest(BaseModel):
     role: str = Field(pattern="^(editor|approver|viewer)$")
 
 
+class WorkspaceApprovalSettingsRequest(BaseModel):
+    require_post_approval: bool
+
+
 @router.get("/{workspace_id}/members")
 async def list_workspace_members(
     workspace_id: UUID,
@@ -112,6 +116,27 @@ async def update_workspace_member_role(
     target.role = payload.role
     await db.commit()
     return {"id": str(target.id), "user_id": str(target.user_id), "role": target.role}
+
+@router.patch("/{workspace_id}/approval-settings")
+async def update_workspace_approval_settings(
+    workspace_id: UUID,
+    payload: WorkspaceApprovalSettingsRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, object]:
+    membership = await get_membership(workspace_id, user.id, db)
+    if membership.role != "owner":
+        raise HTTPException(status_code=403, detail="Only workspace owners can update approval settings")
+    result = await db.execute(
+        select(Workspace).where(Workspace.id == workspace_id).with_for_update()
+    )
+    workspace = result.scalar_one_or_none()
+    if workspace is None:
+        raise HTTPException(status_code=404, detail="Workspace not found")
+    workspace.require_post_approval = payload.require_post_approval
+    await db.commit()
+    return {"workspace_id": str(workspace.id), "require_post_approval": workspace.require_post_approval}
+
 
 @router.delete("/{workspace_id}/members/{member_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def remove_workspace_member(
