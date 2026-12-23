@@ -6,7 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user
-from app.db.models import User, Workspace, WorkspaceMember
+from app.db.models import ActivityLog, User, Workspace, WorkspaceMember
 from app.db.session import get_db
 from app.schemas.auth import WorkspaceCreateRequest, WorkspaceResponse, WorkspaceUpdateRequest
 
@@ -84,6 +84,7 @@ async def add_workspace_member(
         raise HTTPException(status_code=409, detail="This user is already a workspace member")
     member = WorkspaceMember(workspace_id=workspace_id, user_id=target.id, role=payload.role)
     db.add(member)
+    db.add(ActivityLog(workspace_id=workspace_id, actor_id=user.id, action="team.member_added", entity_type="workspace_member", entity_id=str(member.id), summary=f"Added {target.email} as {payload.role}", details={"email": target.email, "role": payload.role}))
     await db.commit()
     await db.refresh(member)
     return {"id": str(member.id), "user_id": str(target.id), "email": target.email, "role": member.role}
@@ -113,7 +114,9 @@ async def update_workspace_member_role(
         raise HTTPException(status_code=404, detail="Workspace member not found")
     if target.role == "owner":
         raise HTTPException(status_code=409, detail="The workspace owner role cannot be changed")
+    previous_role = target.role
     target.role = payload.role
+    db.add(ActivityLog(workspace_id=workspace_id, actor_id=user.id, action="team.role_changed", entity_type="workspace_member", entity_id=str(target.id), summary=f"Changed member role from {previous_role} to {payload.role}", details={"previous_role": previous_role, "role": payload.role}))
     await db.commit()
     return {"id": str(target.id), "user_id": str(target.user_id), "role": target.role}
 
@@ -133,7 +136,10 @@ async def update_workspace_approval_settings(
     workspace = result.scalar_one_or_none()
     if workspace is None:
         raise HTTPException(status_code=404, detail="Workspace not found")
+    previous_value = workspace.require_post_approval
     workspace.require_post_approval = payload.require_post_approval
+    if previous_value != payload.require_post_approval:
+        db.add(ActivityLog(workspace_id=workspace_id, actor_id=user.id, action="workspace.approval_policy_changed", entity_type="workspace", entity_id=str(workspace.id), summary="Mandatory post approval " + ("enabled" if payload.require_post_approval else "disabled"), details={"previous_value": previous_value, "value": payload.require_post_approval}))
     await db.commit()
     return {"workspace_id": str(workspace.id), "require_post_approval": workspace.require_post_approval}
 
@@ -156,7 +162,9 @@ async def remove_workspace_member(
         raise HTTPException(status_code=404, detail="Workspace member not found")
     if target.role == "owner":
         raise HTTPException(status_code=409, detail="The workspace owner cannot be removed")
+    removed_user_id = target.user_id
     await db.delete(target)
+    db.add(ActivityLog(workspace_id=workspace_id, actor_id=user.id, action="team.member_removed", entity_type="workspace_member", entity_id=str(member_id), summary=f"Removed workspace member {removed_user_id}", details={"user_id": str(removed_user_id)}))
     await db.commit()
     return None
 
@@ -221,7 +229,10 @@ async def update_workspace(
     workspace = await db.get(Workspace, workspace_id)
     if workspace is None:
         raise HTTPException(status_code=404, detail="Workspace not found")
+    previous_name = workspace.name
     workspace.name = payload.name
+    if previous_name != payload.name:
+        db.add(ActivityLog(workspace_id=workspace_id, actor_id=user.id, action="workspace.renamed", entity_type="workspace", entity_id=str(workspace.id), summary=f"Renamed workspace to {payload.name}", details={"previous_name": previous_name, "name": payload.name}))
     await db.commit()
     await db.refresh(workspace)
     return WorkspaceResponse.model_validate(workspace)
