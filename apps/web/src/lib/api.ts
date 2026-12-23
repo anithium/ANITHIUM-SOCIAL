@@ -12,6 +12,7 @@ export type Workspace = {
   name: string;
   slug: string;
   owner_id: string;
+  require_post_approval?: boolean;
 };
 
 export type Post = {
