@@ -148,7 +148,7 @@ export default function Home() {
       ) : (
         <div key={item} className={`nav-item ${index === 0 ? "nav-item-active" : ""}`}><span className="nav-dot">{["◫", "▥", "▦", "＋", "↗", "▤", "▧"][index]}</span>{item}{index === 0 && <span className="ml-auto size-1.5 rounded-full bg-violet-600" />}</div>
       ))}</nav>
-      <p className="section-label mt-8">CHANNELS</p>
+      <p className="section-label mt-8">WORKSPACE</p><div className="px-3 text-sm"><Link href="/team" className="flex items-center gap-2 hover:text-violet-600"><span className="size-2 rounded-full bg-violet-500" /> Team management <span className="ml-auto text-xs text-violet-600">Manage</span></Link></div><p className="section-label mt-8">CHANNELS</p>
       <div className="space-y-4 px-3 text-sm"><Link href="/accounts" className="flex items-center gap-2 hover:text-violet-600"><span className="size-2 rounded-full bg-fuchsia-500" /> Social accounts <span className="ml-auto text-xs text-violet-600">Manage</span></Link><p className="text-slate-400">Facebook <span className="float-right text-xs">Soon</span></p><p className="text-slate-400">LinkedIn <span className="float-right text-xs">Soon</span></p><p className="text-slate-400">X <span className="float-right text-xs">Soon</span></p></div>
       <div className="sidebar-bottom"><div className="user-avatar">{(user.full_name || user.email).slice(0, 1).toUpperCase()}</div><div className="min-w-0 flex-1"><p className="truncate text-sm font-medium">{user.full_name || "Account"}</p><p className="truncate text-xs text-[var(--muted)]">{user.email}</p></div><button className="icon-button" onClick={handleLogout} disabled={loggingOut} aria-label="Sign out" title="Sign out">↗</button></div>
     </aside>
