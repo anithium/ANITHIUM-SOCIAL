@@ -122,10 +122,11 @@ export default function TeamPage() {
       </header>
       {error && <p role="alert" className="mt-5 rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
       {notice && <p role="status" className="mt-5 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-700">{notice}</p>}
+      <div className="mt-5 flex justify-end"><Link href={`/team/activity?workspace=${workspaceId}`} className="text-sm font-semibold text-violet-600 hover:underline">View activity history →</Link></div>
       <section className="mt-7 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div><h2 className="font-semibold text-slate-900">Mandatory post approval</h2><p className="mt-1 max-w-2xl text-xs leading-5 text-slate-500">When enabled, every post must be approved by an owner or approver before it can be scheduled or published. Only workspace owners can change this setting.</p></div>
-          <label className="flex items-center gap-3 text-sm font-medium text-slate-700"><span>{approvalRequired ? "Enabled" : "Disabled"}</span><input aria-label="Require approval before publishing" type="checkbox" checked={approvalRequired} disabled={approvalSettingsBusy} onChange={(event) => void updateApprovalRequirement(event.target.checked)} className="size-5 accent-violet-600" /></label>
+          <label className="flex items-center gap-3 text-sm font-medium text-slate-700"><span>{approvalRequired ? "Enabled" : "Disabled"}</span><input aria-label="Require approval before publishing" type="checkbox" checked={approvalRequired} disabled={approvalSettingsBusy || workspaces.find((workspace) => workspace.id === workspaceId)?.owner_id !== members.find((member) => member.role === "owner")?.user_id} onChange={(event) => void updateApprovalRequirement(event.target.checked)} className="size-5 accent-violet-600" /></label>
         </div>
       </section>
       <section className="mt-7 grid gap-6 lg:grid-cols-[1fr_1.4fr]">
