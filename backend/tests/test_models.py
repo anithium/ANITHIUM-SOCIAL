@@ -14,6 +14,7 @@ def test_core_tables_are_registered() -> None:
         "media_assets",
         "refresh_tokens",
         "post_media",
+        "activity_logs",
     }
     assert expected.issubset(set(Base.metadata.tables))
 
@@ -48,3 +49,15 @@ def test_workspace_has_optional_approval_setting_disabled_by_default() -> None:
     column = Workspace.__table__.c.require_post_approval
     assert column.nullable is False
     assert column.default.arg is False
+
+
+
+def test_activity_logs_are_workspace_scoped_and_indexed() -> None:
+    from app.db.models import ActivityLog
+
+    table = ActivityLog.__table__
+    assert table.c.workspace_id.nullable is False
+    assert table.c.actor_id.nullable is True
+    index_names = {index.name for index in table.indexes}
+    assert "ix_activity_logs_workspace_created" in index_names
+    assert "ix_activity_logs_workspace_action_created" in index_names
