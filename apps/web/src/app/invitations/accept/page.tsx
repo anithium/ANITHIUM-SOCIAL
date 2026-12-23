@@ -8,16 +8,12 @@ import { apiRequest } from "@/lib/api";
 function AcceptInvitationContent() {
   const searchParams = useSearchParams();
   const token = searchParams.get("token") || "";
-  const [status, setStatus] = useState<"loading" | "success" | "error">("loading");
-  const [message, setMessage] = useState("Validating your invitation…");
+  const [status, setStatus] = useState<"loading" | "success" | "error">(token ? "loading" : "error");
+  const [message, setMessage] = useState(token ? "Validating your invitation…" : "This invitation link is missing its token.");
 
   useEffect(() => {
     let active = true;
-    if (!token) {
-      setStatus("error");
-      setMessage("This invitation link is missing its token.");
-      return () => { active = false; };
-    }
+    if (!token) return () => { active = false; };
     apiRequest<{ workspace_id: string; role: string }>("/workspaces/invitations/accept", {
       method: "POST",
       body: JSON.stringify({ token }),
