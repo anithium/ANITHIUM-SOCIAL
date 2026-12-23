@@ -210,7 +210,6 @@ export default function AnalyticsPage() {
           setHistoricalLoadedFor(selectedAccountId);
         }
       })
-      .finally(() => undefined);
     return () => { active = false; };
   }, [workspaceId, selectedAccountId, since, until]);
 
