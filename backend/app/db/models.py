@@ -1,5 +1,5 @@
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 
 from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, JSON, String, Text, UniqueConstraint, Uuid, func
@@ -55,6 +55,29 @@ class SocialAccount(TimestampMixin, Base):
     token_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     scopes: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
     status: Mapped[str] = mapped_column(String(30), default="active", nullable=False)
+
+
+class InstagramInsightSnapshot(TimestampMixin, Base):
+    __tablename__ = "instagram_insight_snapshots"
+    __table_args__ = (
+        UniqueConstraint(
+            "account_id", "metric_name", "period", "snapshot_date",
+            name="uq_instagram_insight_snapshot",
+        ),
+        Index("ix_instagram_insights_account_date", "account_id", "snapshot_date"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    account_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("social_accounts.id", ondelete="CASCADE"), nullable=False
+    )
+    metric_name: Mapped[str] = mapped_column(String(80), nullable=False)
+    period: Mapped[str] = mapped_column(String(20), nullable=False)
+    snapshot_date: Mapped[date] = mapped_column(Date, nullable=False)
+    value: Mapped[Any] = mapped_column(JSON, nullable=False)
+    captured_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
 
 
 class Post(TimestampMixin, Base):
