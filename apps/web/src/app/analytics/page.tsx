@@ -108,7 +108,7 @@ export default function AnalyticsPage() {
   const [insightsLoading, setInsightsLoading] = useState(false);
   const [insightsError, setInsightsError] = useState("");
   const [historical, setHistorical] = useState<HistoricalInsights | null>(null);
-  const [historicalLoading, setHistoricalLoading] = useState(false);
+  const [historicalLoadedFor, setHistoricalLoadedFor] = useState("");
   const [historicalError, setHistoricalError] = useState("");
 
   useEffect(() => {
@@ -191,30 +191,26 @@ export default function AnalyticsPage() {
   }, [workspaceId, selectedAccountId, since, until]);
 
   useEffect(() => {
-    if (!workspaceId || !selectedAccountId) {
-      setHistorical(null);
-      setHistoricalLoading(false);
-      return;
-    }
+    if (!workspaceId || !selectedAccountId) return;
     let active = true;
-    setHistoricalLoading(true);
-    setHistoricalError("");
     const params = new URLSearchParams({ period: "day" });
     if (since) params.set("since", since);
     if (until) params.set("until", until);
     apiRequest<HistoricalInsights>(`/workspaces/${workspaceId}/analytics/instagram/${selectedAccountId}/history?${params.toString()}`)
       .then((result) => {
-        if (active) setHistorical(result);
+        if (active) {
+          setHistorical(result);
+          setHistoricalError("");
+          setHistoricalLoadedFor(selectedAccountId);
+        }
       })
       .catch((err: unknown) => {
         if (active) {
-          setHistorical(null);
           setHistoricalError(err instanceof Error ? err.message : "Unable to load historical insights.");
+          setHistoricalLoadedFor(selectedAccountId);
         }
       })
-      .finally(() => {
-        if (active) setHistoricalLoading(false);
-      });
+      .finally(() => undefined);
     return () => { active = false; };
   }, [workspaceId, selectedAccountId, since, until]);
 
@@ -246,7 +242,7 @@ export default function AnalyticsPage() {
             <p className="mt-2 text-sm text-slate-500">Publishing performance from your workspace activity.</p>
           </div>
           <label className="grid min-w-52 gap-2 text-xs font-semibold text-slate-600">Workspace
-            <select value={workspaceId} onChange={(event) => { setData(null); setError(""); setLoading(true); setInsights(null); setInsightsLoading(true); setWorkspaceId(event.target.value); }} className="h-11 rounded-xl border border-slate-200 bg-white px-3 text-sm font-normal">
+            <select value={workspaceId} onChange={(event) => { setData(null); setError(""); setLoading(true); setInsights(null); setHistorical(null); setHistoricalError(""); setHistoricalLoadedFor(""); setInsightsLoading(true); setWorkspaceId(event.target.value); }} className="h-11 rounded-xl border border-slate-200 bg-white px-3 text-sm font-normal">
               {workspaces.map((workspace) => <option key={workspace.id} value={workspace.id}>{workspace.name}</option>)}
             </select>
           </label>
@@ -254,12 +250,12 @@ export default function AnalyticsPage() {
 
         <section className="mt-6 flex flex-wrap items-end gap-3 rounded-2xl border border-slate-200 bg-white p-4">
           <label className="grid gap-1.5 text-xs font-semibold text-slate-600">From (UTC)
-            <input type="date" value={since} max={until || undefined} onChange={(event) => { setLoading(true); setError(""); setInsightsLoading(true); setSince(event.target.value); }} className="h-10 rounded-lg border border-slate-200 px-3 text-sm font-normal" />
+            <input type="date" value={since} max={until || undefined} onChange={(event) => { setLoading(true); setError(""); setInsightsLoading(true); setHistorical(null); setHistoricalError(""); setHistoricalLoadedFor(""); setSince(event.target.value); }} className="h-10 rounded-lg border border-slate-200 px-3 text-sm font-normal" />
           </label>
           <label className="grid gap-1.5 text-xs font-semibold text-slate-600">To (UTC)
-            <input type="date" value={until} min={since || undefined} onChange={(event) => { setLoading(true); setError(""); setInsightsLoading(true); setUntil(event.target.value); }} className="h-10 rounded-lg border border-slate-200 px-3 text-sm font-normal" />
+            <input type="date" value={until} min={since || undefined} onChange={(event) => { setLoading(true); setError(""); setInsightsLoading(true); setHistorical(null); setHistoricalError(""); setHistoricalLoadedFor(""); setUntil(event.target.value); }} className="h-10 rounded-lg border border-slate-200 px-3 text-sm font-normal" />
           </label>
-          <button type="button" onClick={() => { setLoading(true); setError(""); setInsightsLoading(true); setSince(""); setUntil(""); }} className="h-10 rounded-lg border border-slate-200 px-4 text-xs font-semibold text-slate-600 hover:bg-slate-50">Clear dates</button>
+          <button type="button" onClick={() => { setLoading(true); setError(""); setInsightsLoading(true); setHistorical(null); setHistoricalError(""); setHistoricalLoadedFor(""); setSince(""); setUntil(""); }} className="h-10 rounded-lg border border-slate-200 px-4 text-xs font-semibold text-slate-600 hover:bg-slate-50">Clear dates</button>
           {workspaceId && <a href={`${process.env.NEXT_PUBLIC_API_URL || "http://localhost:8001"}/api/v1/workspaces/${workspaceId}/analytics/export.csv${since || until ? `?${new URLSearchParams({ ...(since ? { since } : {}), ...(until ? { until } : {}) }).toString()}` : ""}`} className="inline-flex h-10 items-center rounded-lg bg-violet-600 px-4 text-xs font-semibold text-white hover:bg-violet-700">Export CSV</a>}
           <p className="ml-auto text-xs text-slate-400">Date filters use UTC calendar days.</p>
         </section>
@@ -318,7 +314,7 @@ export default function AnalyticsPage() {
                 </div>
                 {socialAccounts.length > 0 && (
                   <label className="grid gap-1.5 text-xs font-semibold text-slate-600">Instagram account
-                    <select value={selectedAccountId} onChange={(event) => { setInsights(null); setInsightsError(""); setInsightsLoading(Boolean(event.target.value)); setSelectedAccountId(event.target.value); }} className="h-10 min-w-48 rounded-lg border border-slate-200 bg-white px-3 text-sm font-normal">
+                    <select value={selectedAccountId} onChange={(event) => { setInsights(null); setInsightsError(""); setHistoricalError(""); setHistorical(null); setHistoricalLoadedFor(""); setInsightsLoading(Boolean(event.target.value)); setSelectedAccountId(event.target.value); }} className="h-10 min-w-48 rounded-lg border border-slate-200 bg-white px-3 text-sm font-normal">
                       {socialAccounts.map((account) => <option key={account.id} value={account.id}>{account.account_name}</option>)}
                     </select>
                   </label>
@@ -352,14 +348,14 @@ export default function AnalyticsPage() {
                   </p>
                 )}
               </div>
-              {historicalLoading && <p className="mt-5 text-sm text-slate-500">Loading saved history…</p>}
+              {selectedAccountId && historicalLoadedFor !== selectedAccountId && <p className="mt-5 text-sm text-slate-500">Loading saved history…</p>}
               {historicalError && <p role="alert" className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">{historicalError}</p>}
-              {!historicalLoading && !historicalError && (!historical || historical.metrics.length === 0) && (
+              {selectedAccountId && historicalLoadedFor === selectedAccountId && !historicalError && (!historical || historical.account_id !== selectedAccountId || historical.metrics.length === 0) && (
                 <p className="mt-5 rounded-xl border border-dashed border-slate-200 p-6 text-center text-sm text-slate-500">
                   No historical snapshots yet. The background worker collects Instagram insights daily at 04:15 UTC. Keep the worker running to start building your history.
                 </p>
               )}
-              {historical && historical.metrics.length > 0 && (
+              {historical && historical.account_id === selectedAccountId && historical.metrics.length > 0 && (
                 <div className="mt-4 grid gap-3 md:grid-cols-2">
                   {historical.metrics.map((metric) => <TrendCard key={metric.name} metric={metric} />)}
                 </div>
