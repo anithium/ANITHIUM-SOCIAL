@@ -105,3 +105,18 @@ def test_insight_snapshot_rows_requires_timezone_aware_capture_time() -> None:
 
     with pytest.raises(ValueError, match="timezone-aware"):
         insight_snapshot_rows(uuid4(), [], datetime(2026, 12, 23))
+
+
+
+def test_insight_snapshot_rows_deduplicates_metric_dates() -> None:
+    from uuid import uuid4
+    from app.services.instagram_insights import insight_snapshot_rows
+
+    rows = insight_snapshot_rows(uuid4(), [
+        {"name": "reach", "period": "day", "values": [
+            {"value": 10, "end_time": "2026-12-22T00:00:00+00:00"},
+            {"value": 12, "end_time": "2026-12-22T12:00:00+00:00"},
+        ]},
+    ], datetime(2026, 12, 23, tzinfo=timezone.utc))
+    assert len(rows) == 1
+    assert rows[0]["value"] == 12
