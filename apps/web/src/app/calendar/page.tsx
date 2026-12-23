@@ -3,7 +3,9 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { apiRequest } from "@/lib/api";
-import type { Post, Workspace } from "@/lib/api";
+import type { Post, User, Workspace } from "@/lib/api";
+
+type Member = { user_id: string; role: string };
 
 const statusStyles: Record<string, string> = {
   draft: "bg-slate-100 text-slate-600",
@@ -19,6 +21,8 @@ export default function CalendarPage() {
   const [posts, setPosts] = useState<Post[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [currentRole, setCurrentRole] = useState("");
+  const [busyPostId, setBusyPostId] = useState("");
 
   useEffect(() => {
     let active = true;
@@ -40,11 +44,33 @@ export default function CalendarPage() {
   useEffect(() => {
     if (!workspaceId) return;
     let active = true;
-    apiRequest<Post[]>(`/workspaces/${workspaceId}/posts?limit=100`)
-      .then((items) => { if (active) setPosts(items); })
-      .catch((err: unknown) => { if (active) setError(err instanceof Error ? err.message : "Unable to load posts."); });
+    Promise.all([
+      apiRequest<Post[]>(`/workspaces/${workspaceId}/posts?limit=100`),
+      apiRequest<User>("/auth/me"),
+      apiRequest<Member[]>(`/workspaces/${workspaceId}/members`),
+    ]).then(([items, currentUser, members]) => {
+      if (!active) return;
+      setPosts(items);
+      setCurrentRole(members.find((member) => member.user_id === currentUser.id)?.role || "");
+    }).catch((err: unknown) => { if (active) setError(err instanceof Error ? err.message : "Unable to load workspace content."); });
     return () => { active = false; };
   }, [workspaceId]);
+
+  async function reviewPost(post: Post, decision: "approve" | "reject") {
+    if (!workspaceId || busyPostId) return;
+    if (decision === "reject" && !window.confirm("Reject this post submission?")) return;
+    setBusyPostId(post.id); setError("");
+    try {
+      await apiRequest(`/workspaces/${workspaceId}/posts/${post.id}/${decision}`, {
+        method: "POST", body: JSON.stringify({ comment: "" }),
+      });
+      setPosts((items) => items.map((item) => item.id === post.id
+        ? { ...item, approval_status: decision === "approve" ? "approved" : "rejected" }
+        : item));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to review this post.");
+    } finally { setBusyPostId(""); }
+  }
 
   const orderedPosts = useMemo(() => [...posts].sort((a, b) => {
     const aDate = a.scheduled_at || a.published_at || a.updated_at;
@@ -54,6 +80,7 @@ export default function CalendarPage() {
 
   const scheduledCount = posts.filter((post) => post.status === "scheduled").length;
   const publishedCount = posts.filter((post) => post.status === "published").length;
+  const pendingCount = posts.filter((post) => post.approval_status === "pending").length;
 
   if (loading) return <main className="grid min-h-screen place-items-center text-sm text-slate-500">Loading content calendar…</main>;
 
@@ -76,10 +103,11 @@ export default function CalendarPage() {
 
         {error && <p className="mt-6 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700" role="alert">{error}</p>}
 
-        <div className="mt-8 grid gap-4 sm:grid-cols-3">
+        <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <div className="rounded-2xl border border-slate-200 bg-white p-5"><p className="text-sm text-slate-500">All posts</p><p className="mt-2 text-3xl font-semibold">{posts.length}</p></div>
           <div className="rounded-2xl border border-slate-200 bg-white p-5"><p className="text-sm text-slate-500">Scheduled</p><p className="mt-2 text-3xl font-semibold">{scheduledCount}</p></div>
           <div className="rounded-2xl border border-slate-200 bg-white p-5"><p className="text-sm text-slate-500">Published</p><p className="mt-2 text-3xl font-semibold">{publishedCount}</p></div>
+          <div className="rounded-2xl border border-slate-200 bg-white p-5"><p className="text-sm text-slate-500">Pending approval</p><p className="mt-2 text-3xl font-semibold">{pendingCount}</p></div>
         </div>
 
         <section className="mt-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm md:p-7">
@@ -95,7 +123,14 @@ export default function CalendarPage() {
               return <article key={post.id} className="flex flex-col gap-3 rounded-xl border border-slate-100 p-4 sm:flex-row sm:items-center">
                 <div className="min-w-40"><p className="text-sm font-semibold text-slate-800">{new Date(date).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}</p><p className="mt-1 text-xs text-slate-500">{new Date(date).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}</p></div>
                 <p className="min-w-0 flex-1 whitespace-pre-wrap break-words text-sm text-slate-700">{post.caption || "Untitled post"}</p>
-                <span className={`w-fit rounded-full px-3 py-1 text-xs font-medium ${statusStyles[post.status] || statusStyles.draft}`}>{post.status}</span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className={`w-fit rounded-full px-3 py-1 text-xs font-medium ${statusStyles[post.status] || statusStyles.draft}`}>{post.status}</span>
+                  {post.approval_status !== "not_required" && <span className={`w-fit rounded-full px-3 py-1 text-xs font-medium ${post.approval_status === "approved" ? "bg-emerald-50 text-emerald-700" : post.approval_status === "pending" ? "bg-violet-50 text-violet-700" : "bg-rose-50 text-rose-700"}`}>{post.approval_status.replace("_", " ")}</span>}
+                  {post.approval_status === "pending" && (currentRole === "owner" || currentRole === "approver") && <div className="flex gap-2">
+                    <button type="button" disabled={Boolean(busyPostId)} onClick={() => void reviewPost(post, "approve")} className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50">{busyPostId === post.id ? "Saving…" : "Approve"}</button>
+                    <button type="button" disabled={Boolean(busyPostId)} onClick={() => void reviewPost(post, "reject")} className="rounded-lg border border-rose-200 px-3 py-1.5 text-xs font-semibold text-rose-600 disabled:opacity-50">Reject</button>
+                  </div>}
+                </div>
               </article>;
             })}
           </div>
