@@ -64,6 +64,20 @@ export default function TeamPage() {
     } finally { setBusy(false); }
   }
 
+  async function updateMemberRole(member: Member, nextRole: string) {
+    if (!workspaceId || member.role === nextRole) return;
+    setBusy(true); setError(""); setNotice("");
+    try {
+      await apiRequest(`/workspaces/${workspaceId}/members/${member.id}`, {
+        method: "PATCH", body: JSON.stringify({ role: nextRole }),
+      });
+      setMembers((items) => items.map((item) => item.id === member.id ? { ...item, role: nextRole } : item));
+      setNotice(`Updated ${member.email}'s role to ${nextRole}.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to update member role.");
+    } finally { setBusy(false); }
+  }
+
   async function removeMember(member: Member) {
     if (!workspaceId || !window.confirm(`Remove ${member.email} from this workspace?`)) return;
     setBusy(true); setError(""); setNotice("");
@@ -108,8 +122,12 @@ export default function TeamPage() {
             {members.map((member) => <div key={member.id} className="flex flex-wrap items-center gap-3 py-4">
               <div className="grid size-10 shrink-0 place-items-center rounded-full bg-violet-100 font-semibold text-violet-700">{(member.full_name || member.email).slice(0, 1).toUpperCase()}</div>
               <div className="min-w-0 flex-1"><p className="truncate text-sm font-medium text-slate-900">{member.full_name || member.email}</p><p className="truncate text-xs text-slate-500">{member.email}</p></div>
-              <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-medium capitalize text-slate-700">{member.role}</span>
-              {member.role !== "owner" && <button type="button" disabled={busy} onClick={() => void removeMember(member)} className="text-xs font-semibold text-rose-600 disabled:opacity-50">Remove</button>}
+              {member.role === "owner" ? <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-medium capitalize text-slate-700">Owner</span> : <>
+                <select aria-label={`Role for ${member.email}`} value={member.role} disabled={busy} onChange={(event) => void updateMemberRole(member, event.target.value)} className="rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs">
+                  <option value="editor">Editor</option><option value="approver">Approver</option><option value="viewer">Viewer</option>
+                </select>
+                <button type="button" disabled={busy} onClick={() => void removeMember(member)} className="text-xs font-semibold text-rose-600 disabled:opacity-50">Remove</button>
+              </>}
             </div>)}
             {members.length === 0 && <p className="py-8 text-center text-sm text-slate-500">No workspace members found.</p>}
           </div>
