@@ -9,7 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, require_workspace_member, require_workspace_role
-from app.db.models import MediaAsset, Notification, Post, PostMedia, PostVariant, PublishingJob, SocialAccount, User
+from app.db.models import MediaAsset, Notification, Post, PostMedia, PostVariant, PublishingJob, SocialAccount, User, Workspace
 from app.db.session import get_db
 from app.core.config import settings
 from app.core.security import decrypt_secret
@@ -78,6 +78,13 @@ async def get_workspace_post(
 
 class ReviewDecisionRequest(BaseModel):
     comment: str = Field(default="", max_length=500)
+
+
+def post_approval_allows_publish(required: bool, approval_status: str) -> bool:
+    """Return whether workspace policy and the current review state allow publishing."""
+    if approval_status in {"pending", "rejected"}:
+        return False
+    return not required or approval_status == "approved"
 
 
 def invalidate_post_approval(post: Post) -> bool:
@@ -591,8 +598,12 @@ async def publish_post_now(
     post = await get_workspace_post(workspace_id, post_id, db)
     if post.status not in {"draft", "scheduled"}:
         raise HTTPException(status_code=409, detail="Only draft or scheduled posts can be published")
-    if post.approval_status in {"pending", "rejected"}:
-        raise HTTPException(status_code=409, detail="This post must be approved before publishing")
+    approval_setting = await db.execute(
+        select(Workspace.require_post_approval).where(Workspace.id == workspace_id)
+    )
+    approval_required = bool(approval_setting.scalar_one())
+    if not post_approval_allows_publish(approval_required, post.approval_status):
+        raise HTTPException(status_code=409, detail="This workspace requires the post to be approved before publishing")
 
     variants_result = await db.execute(
         select(PostVariant, SocialAccount)
@@ -764,8 +775,12 @@ async def schedule_post(
     post = await get_workspace_post(workspace_id, post_id, db)
     if post.status != "draft":
         raise HTTPException(status_code=409, detail="Only draft posts can be scheduled")
-    if post.approval_status in {"pending", "rejected"}:
-        raise HTTPException(status_code=409, detail="This post must be approved before scheduling")
+    approval_setting = await db.execute(
+        select(Workspace.require_post_approval).where(Workspace.id == workspace_id)
+    )
+    approval_required = bool(approval_setting.scalar_one())
+    if not post_approval_allows_publish(approval_required, post.approval_status):
+        raise HTTPException(status_code=409, detail="This workspace requires the post to be approved before scheduling")
     if payload.scheduled_at.tzinfo is None or payload.scheduled_at.utcoffset() is None:
         raise HTTPException(status_code=422, detail="scheduled_at must include a timezone offset")
     scheduled_at = payload.scheduled_at.astimezone(timezone.utc)
