@@ -81,6 +81,9 @@ async def analytics_overview(
         .group_by(Post.status)
     )
     post_counts = {str(status): int(count) for status, count in post_counts_result.all()}
+    pending_approvals = int((await db.execute(
+        select(func.count(Post.id)).where(*post_filters, Post.approval_status == "pending")
+    )).scalar_one())
 
     job_filters = [
         Post.workspace_id == workspace_id,
@@ -156,6 +159,7 @@ async def analytics_overview(
             "published": post_counts.get("published", 0),
             "failed": post_counts.get("failed", 0),
             "unknown": post_counts.get("unknown", 0),
+            "pending_approvals": pending_approvals,
         },
         "publishing": {
             "total_jobs": sum(job_counts.values()),
