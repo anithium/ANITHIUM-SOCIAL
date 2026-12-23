@@ -25,6 +25,7 @@ class Workspace(TimestampMixin, Base):
     name: Mapped[str] = mapped_column(String(120), nullable=False)
     slug: Mapped[str] = mapped_column(String(140), unique=True, index=True, nullable=False)
     owner_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
+    require_post_approval: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false", nullable=False)
 
 
 class WorkspaceMember(TimestampMixin, Base):
