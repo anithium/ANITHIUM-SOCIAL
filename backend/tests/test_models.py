@@ -40,3 +40,11 @@ def test_post_variants_are_unique_per_social_account() -> None:
         getattr(constraint, "name", None) == "uq_post_variant_target"
         for constraint in constraints
     )
+
+
+def test_workspace_has_optional_approval_setting_disabled_by_default() -> None:
+    from app.db.models import Workspace
+
+    column = Workspace.__table__.c.require_post_approval
+    assert column.nullable is False
+    assert column.default.arg is False
