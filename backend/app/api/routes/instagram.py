@@ -20,7 +20,6 @@ from app.db.session import get_db
 
 router = APIRouter(prefix="/integrations/instagram", tags=["integrations"])
 _STATE_PREFIX = "anithium:oauth:instagram:state:"
-_REQUIRED_PERMISSIONS = ["instagram_basic", "instagram_content_publish", "instagram_manage_insights"]
 
 
 def _state_serializer() -> URLSafeTimedSerializer:
@@ -42,6 +41,30 @@ def _build_authorization_url(state: str) -> str:
         "state": state,
     }
     return f"https://www.facebook.com/{settings.meta_graph_api_version}/dialog/oauth?{urlencode(params)}"
+
+
+def _extract_granted_permissions(payload: dict[str, object]) -> list[str]:
+    """Return permissions verified by Meta's token debugger, never configured assumptions."""
+    data = payload.get("data")
+    if not isinstance(data, dict) or data.get("is_valid") is not True:
+        raise HTTPException(status_code=502, detail="Meta could not verify the Instagram access token.")
+    scopes = data.get("scopes")
+    if not isinstance(scopes, list):
+        raise HTTPException(status_code=502, detail="Meta did not return verified Instagram permissions.")
+    return sorted({scope for scope in scopes if isinstance(scope, str) and scope.strip()})
+
+
+async def _fetch_granted_permissions(
+    client: httpx.AsyncClient, access_token: str
+) -> list[str]:
+    """Read actual token grants using a server-side app access token."""
+    app_access_token = f"{settings.meta_app_id}|{settings.meta_app_secret}"
+    response = await client.get(
+        _graph_url("/debug_token"),
+        params={"input_token": access_token, "access_token": app_access_token},
+    )
+    payload = await _response_json(response, "access token permission verification")
+    return _extract_granted_permissions(payload)
 
 
 async def _response_json(response: httpx.Response, operation: str) -> dict[str, object]:
@@ -140,6 +163,7 @@ async def instagram_callback(
             access_token = token_data.get("access_token")
             if not isinstance(access_token, str) or not access_token:
                 raise HTTPException(status_code=502, detail="Meta did not return a valid access token.")
+            granted_permissions = await _fetch_granted_permissions(client, access_token)
 
             # Unified Login returns a business integration system-user token.
             # The /me edge identifies the system user; this edge lists only Instagram
@@ -197,7 +221,7 @@ async def instagram_callback(
                 account_name="@" + username.lstrip("@"),
                 access_token_encrypted=encrypted_token,
                 token_expires_at=expires_at,
-                scopes=_REQUIRED_PERMISSIONS,
+                scopes=granted_permissions,
                 status="active",
             )
             db.add(account)
@@ -205,7 +229,7 @@ async def instagram_callback(
             account.account_name = "@" + username.lstrip("@")
             account.access_token_encrypted = encrypted_token
             account.token_expires_at = expires_at
-            account.scopes = _REQUIRED_PERMISSIONS
+            account.scopes = granted_permissions
             account.status = "active"
         saved_count += 1
 
