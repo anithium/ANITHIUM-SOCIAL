@@ -69,3 +69,39 @@ def test_normalize_insights_metrics_rejects_unexpected_payload() -> None:
 
     assert exc_info.value.status_code == 502
 
+
+
+
+def test_insight_snapshot_rows_uses_provider_end_time_and_preserves_values() -> None:
+    from uuid import uuid4
+    from app.services.instagram_insights import insight_snapshot_rows
+
+    account_id = uuid4()
+    captured_at = datetime(2026, 12, 23, 4, 15, tzinfo=timezone.utc)
+    rows = insight_snapshot_rows(account_id, [
+        {"name": "reach", "period": "day", "values": [
+            {"value": 128, "end_time": "2026-12-22T08:00:00+0000"},
+            {"value": 141, "end_time": "2026-12-23T08:00:00+0000"},
+        ]},
+    ], captured_at)
+    assert [row["snapshot_date"] for row in rows] == [date(2026, 12, 22), date(2026, 12, 23)]
+    assert [row["value"] for row in rows] == [128, 141]
+    assert all(row["account_id"] == account_id for row in rows)
+
+
+def test_insight_snapshot_rows_ignores_malformed_provider_dates() -> None:
+    from uuid import uuid4
+    from app.services.instagram_insights import insight_snapshot_rows
+
+    rows = insight_snapshot_rows(uuid4(), [
+        {"name": "reach", "period": "day", "values": [{"value": 5, "end_time": "not-a-date"}]},
+    ], datetime(2026, 12, 23, tzinfo=timezone.utc))
+    assert rows == []
+
+
+def test_insight_snapshot_rows_requires_timezone_aware_capture_time() -> None:
+    from uuid import uuid4
+    from app.services.instagram_insights import insight_snapshot_rows
+
+    with pytest.raises(ValueError, match="timezone-aware"):
+        insight_snapshot_rows(uuid4(), [], datetime(2026, 12, 23))
