@@ -192,6 +192,8 @@ async def create_workspace_invitation(
     membership = await get_membership(workspace_id, user.id, db)
     if membership.role != "owner":
         raise HTTPException(status_code=403, detail="Only workspace owners can invite members")
+    # Serialize invitation creation per workspace to prevent concurrent duplicate invites.
+    await db.execute(select(Workspace.id).where(Workspace.id == workspace_id).with_for_update())
 
     email = str(payload.email).strip().lower()
     existing_member = await db.execute(
