@@ -46,3 +46,24 @@ def test_edit_without_review_state_does_not_change_post() -> None:
     assert invalidate_post_approval(post) is False
     assert post.approval_status == "not_required"
     assert post.submitted_at == "submitted"
+
+
+import pytest
+
+@pytest.mark.parametrize(
+    "required,status,expected",
+    [
+        (False, "not_required", True),
+        (False, "approved", True),
+        (False, "pending", False),
+        (False, "rejected", False),
+        (True, "not_required", False),
+        (True, "pending", False),
+        (True, "rejected", False),
+        (True, "approved", True),
+    ],
+)
+def test_publish_requires_approval_when_workspace_policy_is_enabled(required, status, expected) -> None:
+    from app.api.routes.posts import post_approval_allows_publish
+
+    assert post_approval_allows_publish(required, status) is expected
