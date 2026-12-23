@@ -1,0 +1,123 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import { apiRequest, type Workspace } from "@/lib/api";
+
+type Member = { id: string; user_id: string; email: string; full_name: string; role: string };
+
+export default function TeamPage() {
+  const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
+  const [workspaceId, setWorkspaceId] = useState("");
+  const [members, setMembers] = useState<Member[]>([]);
+  const [email, setEmail] = useState("");
+  const [role, setRole] = useState("editor");
+  const [busy, setBusy] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+
+  const loadMembers = useCallback(async (id: string) => {
+    if (!id) return;
+    const data = await apiRequest<Member[]>(`/workspaces/${id}/members`);
+    setMembers(data);
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    apiRequest<Workspace[]>("/workspaces").then((data) => {
+      if (!active) return;
+      setWorkspaces(data);
+      setWorkspaceId(data[0]?.id || "");
+    }).catch((err) => {
+      if (active) setError(err instanceof Error ? err.message : "Unable to load workspaces.");
+    }).finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    if (workspaceId) {
+      apiRequest<Member[]>(`/workspaces/${workspaceId}/members`).then((data) => {
+        if (active) setMembers(data);
+      }).catch((err) => {
+        if (active) setError(err instanceof Error ? err.message : "Unable to load team members.");
+      });
+    }
+    return () => { active = false; };
+  }, [workspaceId]);
+
+  const currentRole = members.find((member) => member.user_id === members.find((item) => item.role === "owner")?.user_id)?.role;
+  const isOwner = members.some((member) => member.role === "owner");
+
+  async function addMember(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!workspaceId) return;
+    setBusy(true); setError(""); setNotice("");
+    try {
+      await apiRequest(`/workspaces/${workspaceId}/members`, {
+        method: "POST", body: JSON.stringify({ email: email.trim().toLowerCase(), role }),
+      });
+      await loadMembers(workspaceId);
+      setEmail("");
+      setNotice("Team member added successfully.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to add team member.");
+    } finally { setBusy(false); }
+  }
+
+  async function removeMember(member: Member) {
+    if (!workspaceId || !window.confirm(`Remove ${member.email} from this workspace?`)) return;
+    setBusy(true); setError(""); setNotice("");
+    try {
+      await apiRequest(`/workspaces/${workspaceId}/members/${member.id}`, { method: "DELETE" });
+      setMembers((items) => items.filter((item) => item.id !== member.id));
+      setNotice("Member removed.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to remove member.");
+    } finally { setBusy(false); }
+  }
+
+  if (loading) return <main className="min-h-screen grid place-items-center text-sm text-slate-500">Loading team…</main>;
+
+  return <main className="min-h-screen bg-[var(--background)] p-5 md:p-10">
+    <div className="mx-auto max-w-5xl">
+      <Link href="/" className="text-sm font-medium text-violet-600 hover:underline">← Back to dashboard</Link>
+      <header className="mt-6 flex flex-wrap items-end justify-between gap-4">
+        <div><p className="text-sm text-[var(--muted)]">Workspace settings</p><h1 className="mt-1 text-3xl font-semibold">Team management</h1><p className="mt-2 text-sm text-[var(--muted)]">Invite existing Anithium Social users and assign workspace roles.</p></div>
+        <select aria-label="Workspace" value={workspaceId} onChange={(event) => setWorkspaceId(event.target.value)} className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800">{workspaces.map((workspace) => <option key={workspace.id} value={workspace.id}>{workspace.name}</option>)}</select>
+      </header>
+      {error && <p role="alert" className="mt-5 rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
+      {notice && <p role="status" className="mt-5 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-700">{notice}</p>}
+      <section className="mt-7 grid gap-6 lg:grid-cols-[1fr_1.4fr]">
+        <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+          <h2 className="font-semibold">Add a team member</h2>
+          <p className="mt-1 text-xs leading-5 text-slate-500">The person must already have an Anithium Social account. Invitations by email will be added later.</p>
+          <form onSubmit={addMember} className="mt-5 grid gap-4">
+            <label className="grid gap-2 text-sm font-medium">Account email
+              <input type="email" required maxLength={320} value={email} onChange={(event) => setEmail(event.target.value)} placeholder="teammate@example.com" className="h-11 rounded-lg border border-slate-200 px-3 text-sm outline-none focus:border-violet-500" />
+            </label>
+            <label className="grid gap-2 text-sm font-medium">Workspace role
+              <select value={role} onChange={(event) => setRole(event.target.value)} className="h-11 rounded-lg border border-slate-200 bg-white px-3 text-sm"><option value="editor">Editor — create and edit content</option><option value="approver">Approver — review submitted posts</option><option value="viewer">Viewer — view workspace content</option></select>
+            </label>
+            <button disabled={busy || !workspaceId || !email.trim()} className="rounded-lg bg-violet-600 px-4 py-3 text-sm font-semibold text-white disabled:opacity-50">{busy ? "Please wait…" : "Add member"}</button>
+          </form>
+          <div className="mt-5 rounded-lg bg-slate-50 p-3 text-xs leading-5 text-slate-600"><strong>Roles:</strong> Owner manages the workspace. Approver reviews content. Editor prepares content. Viewer has read access.</div>
+        </div>
+        <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+          <div className="flex items-center justify-between"><div><h2 className="font-semibold">Workspace members</h2><p className="mt-1 text-xs text-slate-500">{members.length} member{members.length === 1 ? "" : "s"}</p></div><button type="button" onClick={() => void loadMembers(workspaceId)} className="text-xs font-semibold text-violet-600">Refresh</button></div>
+          <div className="mt-5 divide-y divide-slate-100">
+            {members.map((member) => <div key={member.id} className="flex flex-wrap items-center gap-3 py-4">
+              <div className="grid size-10 shrink-0 place-items-center rounded-full bg-violet-100 font-semibold text-violet-700">{(member.full_name || member.email).slice(0, 1).toUpperCase()}</div>
+              <div className="min-w-0 flex-1"><p className="truncate text-sm font-medium text-slate-900">{member.full_name || member.email}</p><p className="truncate text-xs text-slate-500">{member.email}</p></div>
+              <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-medium capitalize text-slate-700">{member.role}</span>
+              {member.role !== "owner" && <button type="button" disabled={busy} onClick={() => void removeMember(member)} className="text-xs font-semibold text-rose-600 disabled:opacity-50">Remove</button>}
+            </div>)}
+            {members.length === 0 && <p className="py-8 text-center text-sm text-slate-500">No workspace members found.</p>}
+          </div>
+        </div>
+      </section>
+      <p className="mt-5 text-xs text-slate-500">Note: The server enforces owner-only member management. Fine-grained editor/viewer write restrictions are being finalized before public SaaS launch.</p>
+    </div>
+  </main>;
+}
