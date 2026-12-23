@@ -25,6 +25,7 @@ export default function TeamPage() {
   const [invitations, setInvitations] = useState<Invitation[]>([]);
   const [inviteBusy, setInviteBusy] = useState(false);
   const [inviteLink, setInviteLink] = useState("");
+  const isOwner = workspaces.find((workspace) => workspace.id === workspaceId)?.owner_id === members.find((member) => member.role === "owner")?.user_id;
 
   const loadMembers = useCallback(async (id: string) => {
     if (!id) return;
