@@ -261,6 +261,12 @@ async def retry_failed_publishing_job(
     if row is None:
         raise HTTPException(status_code=404, detail="Publishing job not found")
     job, variant, post, account = row
+    approval_setting = await db.execute(
+        select(Workspace.require_post_approval).where(Workspace.id == workspace_id)
+    )
+    approval_required = bool(approval_setting.scalar_one())
+    if not post_approval_allows_publish(approval_required, post.approval_status):
+        raise HTTPException(status_code=409, detail="This workspace requires the post to be approved before retrying")
     if job.status != "failed" or post.status != "failed" or variant.status != "failed":
         raise HTTPException(status_code=409, detail="Only confirmed failed jobs can be retried. Unknown publishing outcomes must be checked on Instagram first.")
     if account.status != "active" or account.platform != "instagram":
