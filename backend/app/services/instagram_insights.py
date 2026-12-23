@@ -1,4 +1,4 @@
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
 import httpx
@@ -93,7 +93,7 @@ async def fetch_account_insights(
         start = datetime.combine(since, datetime.min.time(), tzinfo=timezone.utc)
         params["since"] = str(int(start.timestamp()))
     if until:
-        end = datetime.combine(until, datetime.min.time(), tzinfo=timezone.utc)
+        end = datetime.combine(until + timedelta(days=1), datetime.min.time(), tzinfo=timezone.utc)
         params["until"] = str(int(end.timestamp()))
 
     base = f"https://graph.facebook.com/{settings.meta_graph_api_version}"
