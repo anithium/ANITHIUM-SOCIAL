@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { apiRequest } from "@/lib/api";
@@ -24,7 +24,7 @@ const actionLabels: Record<string, string> = {
   "workspace.renamed": "Workspace renamed",
 };
 
-export default function TeamActivityPage() {
+function TeamActivityContent() {
   const searchParams = useSearchParams();
   const workspaceId = searchParams.get("workspace") || "";
   const [items, setItems] = useState<ActivityItem[]>([]);
@@ -65,4 +65,9 @@ export default function TeamActivityPage() {
       {hasMore && !loading && <div className="mt-5 text-center"><button onClick={() => setOffset((value) => value + 50)} className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-700">Load more</button></div>}
     </div>
   </main>;
+}
+
+
+export default function TeamActivityPage() {
+  return <Suspense fallback={<main className="min-h-screen grid place-items-center text-sm text-slate-500">Loading activity…</main>}><TeamActivityContent /></Suspense>;
 }
