@@ -62,6 +62,10 @@ async def require_workspace_member(
     return membership
 
 
+def workspace_role_allowed(role: str, allowed_roles: set[str]) -> bool:
+    return role in allowed_roles
+
+
 async def require_workspace_role(
     workspace_id: UUID,
     user: User,
@@ -69,7 +73,7 @@ async def require_workspace_role(
     allowed_roles: set[str],
 ) -> WorkspaceMember:
     membership = await require_workspace_member(workspace_id, user, db)
-    if membership.role not in allowed_roles:
+    if not workspace_role_allowed(membership.role, allowed_roles):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Your workspace role does not allow this action",
