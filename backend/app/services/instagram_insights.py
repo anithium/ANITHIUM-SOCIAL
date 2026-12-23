@@ -1,0 +1,124 @@
+from datetime import date, datetime, timezone
+from typing import Any
+
+import httpx
+from fastapi import HTTPException
+
+from app.core.config import settings
+from app.core.security import decrypt_secret
+from app.db.models import SocialAccount
+
+
+def normalize_insights_metrics(raw_metrics: object) -> list[dict[str, Any]]:
+    if not isinstance(raw_metrics, list):
+        raise HTTPException(status_code=502, detail="Meta returned no usable Instagram insights data.")
+    metrics: list[dict[str, Any]] = []
+    for item in raw_metrics:
+        if not isinstance(item, dict):
+            continue
+        values = item.get("values")
+        metrics.append({
+            "name": item.get("name"),
+            "title": item.get("title"),
+            "description": item.get("description"),
+            "period": item.get("period", "lifetime"),
+            "values": values if isinstance(values, list) else [],
+        })
+    return metrics
+
+
+def insight_snapshot_rows(
+    account_id: object,
+    metrics: list[dict[str, Any]],
+    captured_at: datetime | None = None,
+) -> list[dict[str, Any]]:
+    """Convert Meta metric values into idempotent daily snapshot records."""
+    captured = captured_at or datetime.now(timezone.utc)
+    if captured.tzinfo is None or captured.utcoffset() is None:
+        raise ValueError("captured_at must be timezone-aware")
+    rows: list[dict[str, Any]] = []
+    for metric in metrics:
+        name = metric.get("name")
+        period = metric.get("period", "day")
+        values = metric.get("values")
+        if not isinstance(name, str) or not name or not isinstance(period, str) or not isinstance(values, list):
+            continue
+        for item in values:
+            if not isinstance(item, dict) or "value" not in item:
+                continue
+            snapshot_date = captured.astimezone(timezone.utc).date()
+            end_time = item.get("end_time")
+            if isinstance(end_time, str):
+                try:
+                    parsed = datetime.fromisoformat(end_time.replace("Z", "+00:00"))
+                    if parsed.tzinfo is None:
+                        parsed = parsed.replace(tzinfo=timezone.utc)
+                    snapshot_date = parsed.astimezone(timezone.utc).date()
+                except ValueError:
+                    continue
+            rows.append({
+                "account_id": account_id,
+                "metric_name": name,
+                "period": period,
+                "snapshot_date": snapshot_date,
+                "value": item["value"],
+                "captured_at": captured,
+            })
+    return rows
+
+
+async def fetch_account_insights(
+    account: SocialAccount,
+    *,
+    since: date | None = None,
+    until: date | None = None,
+    period: str = "day",
+) -> list[dict[str, Any]]:
+    """Fetch eligible professional-account insights without exposing provider errors or tokens."""
+    if account.status != "active" or not account.access_token_encrypted:
+        raise HTTPException(status_code=409, detail="Reconnect this Instagram account before loading insights.")
+    if "instagram_manage_insights" not in (account.scopes or []):
+        raise HTTPException(status_code=409, detail="Instagram insights permission is missing.")
+    try:
+        access_token = decrypt_secret(account.access_token_encrypted)
+    except (ValueError, RuntimeError):
+        raise HTTPException(status_code=503, detail="The Instagram credential cannot be read. Reconnect the account.") from None
+
+    params: dict[str, str] = {
+        "metric": "reach,profile_views,total_interactions,follower_count",
+        "period": period,
+        "access_token": access_token,
+    }
+    if since:
+        start = datetime.combine(since, datetime.min.time(), tzinfo=timezone.utc)
+        params["since"] = str(int(start.timestamp()))
+    if until:
+        end = datetime.combine(until, datetime.min.time(), tzinfo=timezone.utc)
+        params["until"] = str(int(end.timestamp()))
+
+    base = f"https://graph.facebook.com/{settings.meta_graph_api_version}"
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(20.0, connect=5.0), follow_redirects=False) as client:
+            response = await client.get(f"{base}/{account.provider_account_id}/insights", params=params)
+    except httpx.TimeoutException:
+        raise HTTPException(status_code=504, detail="Meta timed out while loading Instagram insights.") from None
+    except httpx.RequestError:
+        raise HTTPException(status_code=502, detail="Unable to reach Meta for Instagram insights.") from None
+
+    try:
+        payload = response.json()
+    except ValueError:
+        raise HTTPException(status_code=502, detail="Meta returned an invalid insights response.") from None
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=502, detail="Meta returned an unexpected insights response.")
+    if response.is_error or isinstance(payload.get("error"), dict):
+        error = payload.get("error")
+        code = error.get("code") if isinstance(error, dict) else None
+        if code == 190:
+            raise HTTPException(status_code=409, detail="Instagram authorization expired. Reconnect the account.")
+        if code == 200:
+            raise HTTPException(status_code=403, detail="Meta denied Instagram insights access. Check App Review and granted permissions.")
+        if code == 80002 or response.status_code == 429:
+            raise HTTPException(status_code=429, detail="Instagram insights rate limit reached. Try again later.")
+        raise HTTPException(status_code=502, detail="Meta could not provide Instagram insights. Verify account eligibility and requested metrics.")
+    return normalize_insights_metrics(payload.get("data"))
