@@ -80,6 +80,18 @@ class ReviewDecisionRequest(BaseModel):
     comment: str = Field(default="", max_length=500)
 
 
+def invalidate_post_approval(post: Post) -> bool:
+    """Clear any review decision when draft content or publishing targets change."""
+    if post.approval_status == "not_required":
+        return False
+    post.approval_status = "not_required"
+    post.submitted_at = None
+    post.reviewed_by = None
+    post.reviewed_at = None
+    post.review_comment = None
+    return True
+
+
 @router.post("/{post_id}/submit-for-approval")
 async def submit_post_for_approval(
     workspace_id: UUID, post_id: UUID,
@@ -296,6 +308,7 @@ async def update_post(
     if post.status != "draft":
         raise HTTPException(status_code=409, detail="Only draft posts can be edited")
     post.caption = payload.caption
+    invalidate_post_approval(post)
     await db.commit()
     await db.refresh(post)
     return PostResponse.model_validate(post)
@@ -385,6 +398,7 @@ async def attach_post_media(
         db.add(link)
     else:
         link.position = payload.position
+    invalidate_post_approval(post)
     await db.commit()
     await db.refresh(link)
     return serialize_post_media(workspace_id, link, asset)
@@ -412,6 +426,7 @@ async def detach_post_media(
     if link is None:
         raise HTTPException(status_code=404, detail="Post attachment not found")
     await db.delete(link)
+    invalidate_post_approval(post)
     await db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
@@ -488,6 +503,7 @@ async def create_post_variant(
     variant = existing.scalar_one_or_none()
     if variant is not None:
         raise HTTPException(status_code=409, detail="A variant for this social account already exists")
+    invalidate_post_approval(post)
     variant = PostVariant(
         post_id=post_id,
         social_account_id=account.id,
@@ -527,6 +543,7 @@ async def update_post_variant(
         raise HTTPException(status_code=404, detail="Post variant not found")
     variant, account = row
     variant.caption = payload.caption
+    invalidate_post_approval(post)
     await db.commit()
     await db.refresh(variant)
     return serialize_post_variant(variant, account)
@@ -557,6 +574,7 @@ async def delete_post_variant(
     if variant is None:
         raise HTTPException(status_code=404, detail="Post variant not found")
     await db.delete(variant)
+    invalidate_post_approval(post)
     await db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
