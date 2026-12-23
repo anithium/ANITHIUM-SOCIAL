@@ -23,6 +23,8 @@ export default function CalendarPage() {
   const [error, setError] = useState("");
   const [currentRole, setCurrentRole] = useState("");
   const [busyPostId, setBusyPostId] = useState("");
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [searchQuery, setSearchQuery] = useState("");
 
   useEffect(() => {
     let active = true;
@@ -78,6 +80,12 @@ export default function CalendarPage() {
     return new Date(aDate).getTime() - new Date(bDate).getTime();
   }), [posts]);
 
+  const filteredPosts = useMemo(() => orderedPosts.filter((post) => {
+    const matchesStatus = statusFilter === "all" || post.status === statusFilter || (statusFilter === "pending" && post.approval_status === "pending");
+    const matchesSearch = !searchQuery.trim() || post.caption.toLowerCase().includes(searchQuery.trim().toLowerCase());
+    return matchesStatus && matchesSearch;
+  }), [orderedPosts, searchQuery, statusFilter]);
+
   const scheduledCount = posts.filter((post) => post.status === "scheduled").length;
   const publishedCount = posts.filter((post) => post.status === "published").length;
   const pendingCount = posts.filter((post) => post.approval_status === "pending").length;
@@ -117,8 +125,8 @@ export default function CalendarPage() {
           </div>
           <div className="mt-5 space-y-3">
             {orderedPosts.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-slate-200 px-4 py-12 text-center"><p className="text-sm font-medium text-slate-600">No content yet</p><p className="mt-2 text-xs text-slate-400">Create a post and schedule it to see it here.</p></div>
-            ) : orderedPosts.map((post) => {
+              <div className="rounded-xl border border-dashed border-slate-200 px-4 py-12 text-center"><p className="text-sm font-medium text-slate-600">{posts.length ? "No matching posts" : "No content yet"}</p><p className="mt-2 text-xs text-slate-400">{posts.length ? "Try another search term or status filter." : "Create a post and schedule it to see it here."}</p></div>
+            ) : filteredPosts.map((post) => {
               const date = post.scheduled_at || post.published_at || post.updated_at;
               return <article key={post.id} className="flex flex-col gap-3 rounded-xl border border-slate-100 p-4 sm:flex-row sm:items-center">
                 <div className="min-w-40"><p className="text-sm font-semibold text-slate-800">{new Date(date).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}</p><p className="mt-1 text-xs text-slate-500">{new Date(date).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}</p></div>
