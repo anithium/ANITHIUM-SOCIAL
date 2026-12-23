@@ -51,7 +51,6 @@ export default function CalendarPage() {
     if (!workspaceId) return;
     let active = true;
     const version = ++requestVersion.current;
-    setError("");
     Promise.all([
       apiRequest<Post[]>(`/workspaces/${workspaceId}/posts?limit=50&offset=0`),
       apiRequest<User>("/auth/me"),
@@ -62,7 +61,7 @@ export default function CalendarPage() {
       setLoadedWorkspaceId(workspaceId);
       setHasMorePosts(items.length === 50);
       setCurrentRole(members.find((member) => member.user_id === currentUser.id)?.role || "");
-    }).catch((err: unknown) => { if (active) setError(err instanceof Error ? err.message : "Unable to load workspace content."); });
+    }).catch((err: unknown) => { if (active && version === requestVersion.current) setError(err instanceof Error ? err.message : "Unable to load workspace content."); });
     return () => { active = false; };
   }, [workspaceId]);
 
@@ -101,7 +100,10 @@ export default function CalendarPage() {
     } finally { setBusyPostId(""); }
   }
 
-  const visiblePosts = loadedWorkspaceId === workspaceId ? posts : [];
+  const visiblePosts = useMemo(
+    () => loadedWorkspaceId === workspaceId ? posts : [],
+    [loadedWorkspaceId, posts, workspaceId],
+  );
 
   const orderedPosts = useMemo(() => [...visiblePosts].sort((a, b) => {
     const aDate = a.scheduled_at || a.published_at || a.updated_at;
@@ -132,7 +134,7 @@ export default function CalendarPage() {
             <p className="mt-2 text-sm text-slate-500">Review scheduled, published and draft content for your workspace.</p>
           </div>
           <label className="grid min-w-52 gap-2 text-xs font-semibold text-slate-600">Workspace
-            <select value={workspaceId} onChange={(event) => setWorkspaceId(event.target.value)} className="h-11 rounded-xl border border-slate-200 bg-white px-3 text-sm font-normal">
+            <select value={workspaceId} onChange={(event) => { setError(""); setWorkspaceId(event.target.value); }} className="h-11 rounded-xl border border-slate-200 bg-white px-3 text-sm font-normal">
               {workspaces.map((workspace) => <option key={workspace.id} value={workspace.id}>{workspace.name}</option>)}
             </select>
           </label>
