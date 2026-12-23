@@ -16,6 +16,47 @@ type SocialAccount = { id: string; platform: string; account_name: string; statu
 type InsightValue = { value?: number | string | Record<string, unknown>; end_time?: string };
 type InsightMetric = { name: string; title?: string; description?: string; period: string; values: InsightValue[] };
 type InstagramInsights = { account_id: string; account_name: string; period: string; metrics: InsightMetric[]; source: string };
+type HistoricalInsights = InstagramInsights & { latest_captured_at: string | null };
+
+function TrendCard({ metric }: { metric: InsightMetric }) {
+  const points = metric.values
+    .map((item) => typeof item.value === "number" ? item.value : Number(item.value))
+    .filter((value) => Number.isFinite(value));
+  const maximum = Math.max(1, ...points);
+  const coordinates = points.map((value, index) => {
+    const x = points.length < 2 ? 160 : (index / (points.length - 1)) * 320;
+    const y = 82 - (value / maximum) * 70;
+    return `${x},${y}`;
+  }).join(" ");
+
+  return (
+    <article className="rounded-xl border border-slate-200 p-4">
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-sm font-semibold capitalize text-slate-800">{(metric.title || metric.name).replaceAll("_", " ")}</p>
+        <span className="text-xs text-slate-400">{points.length} data points</span>
+      </div>
+      {points.length === 0 ? (
+        <p className="mt-6 text-xs text-slate-400">No historical values collected yet.</p>
+      ) : (
+        <>
+          <svg viewBox="0 0 320 90" role="img" aria-label={`${metric.name} historical trend`} className="mt-3 h-24 w-full overflow-visible">
+            <line x1="0" y1="83" x2="320" y2="83" stroke="#e2e8f0" strokeWidth="1" />
+            <polyline points={coordinates} fill="none" stroke="#7c3aed" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
+            {points.map((value, index) => {
+              const x = points.length < 2 ? 160 : (index / (points.length - 1)) * 320;
+              const y = 82 - (value / maximum) * 70;
+              return <circle key={`${metric.name}-${index}`} cx={x} cy={y} r="2.5" fill="#7c3aed" />;
+            })}
+          </svg>
+          <div className="mt-1 flex justify-between text-[11px] text-slate-400">
+            <span>{metric.values[0]?.end_time ? new Date(metric.values[0].end_time).toLocaleDateString() : "Start"}</span>
+            <span>{points[points.length - 1].toLocaleString()}</span>
+          </div>
+        </>
+      )}
+    </article>
+  );
+}
 
 type AnalyticsOverview = {
   range: { since: string | null; until: string | null; timezone: string };
@@ -66,6 +107,9 @@ export default function AnalyticsPage() {
   const [insights, setInsights] = useState<InstagramInsights | null>(null);
   const [insightsLoading, setInsightsLoading] = useState(false);
   const [insightsError, setInsightsError] = useState("");
+  const [historical, setHistorical] = useState<HistoricalInsights | null>(null);
+  const [historicalLoading, setHistoricalLoading] = useState(false);
+  const [historicalError, setHistoricalError] = useState("");
 
   useEffect(() => {
     let active = true;
@@ -143,6 +187,34 @@ export default function AnalyticsPage() {
         }
       })
       .finally(() => { if (active) setInsightsLoading(false); });
+    return () => { active = false; };
+  }, [workspaceId, selectedAccountId, since, until]);
+
+  useEffect(() => {
+    if (!workspaceId || !selectedAccountId) {
+      setHistorical(null);
+      setHistoricalLoading(false);
+      return;
+    }
+    let active = true;
+    setHistoricalLoading(true);
+    setHistoricalError("");
+    const params = new URLSearchParams({ period: "day" });
+    if (since) params.set("since", since);
+    if (until) params.set("until", until);
+    apiRequest<HistoricalInsights>(`/workspaces/${workspaceId}/analytics/instagram/${selectedAccountId}/history?${params.toString()}`)
+      .then((result) => {
+        if (active) setHistorical(result);
+      })
+      .catch((err: unknown) => {
+        if (active) {
+          setHistorical(null);
+          setHistoricalError(err instanceof Error ? err.message : "Unable to load historical insights.");
+        }
+      })
+      .finally(() => {
+        if (active) setHistoricalLoading(false);
+      });
     return () => { active = false; };
   }, [workspaceId, selectedAccountId, since, until]);
 
@@ -265,6 +337,32 @@ export default function AnalyticsPage() {
                   </div>
                   <p className="mt-3 text-right text-[11px] text-slate-400">Source: {insights.source} · Daily period · Values are not estimated.</p>
                 </>
+              )}
+            </section>
+
+            <section className="mt-5 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+              <div className="flex flex-wrap items-end justify-between gap-3">
+                <div>
+                  <h2 className="font-semibold text-slate-900">Historical Instagram trends</h2>
+                  <p className="mt-1 text-xs text-slate-500">Daily snapshots collected automatically by Anithium Social.</p>
+                </div>
+                {historical?.latest_captured_at && (
+                  <p className="text-[11px] text-slate-400">
+                    Last collected {new Date(historical.latest_captured_at).toLocaleString()}
+                  </p>
+                )}
+              </div>
+              {historicalLoading && <p className="mt-5 text-sm text-slate-500">Loading saved history…</p>}
+              {historicalError && <p role="alert" className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">{historicalError}</p>}
+              {!historicalLoading && !historicalError && (!historical || historical.metrics.length === 0) && (
+                <p className="mt-5 rounded-xl border border-dashed border-slate-200 p-6 text-center text-sm text-slate-500">
+                  No historical snapshots yet. The background worker collects Instagram insights daily at 04:15 UTC. Keep the worker running to start building your history.
+                </p>
+              )}
+              {historical && historical.metrics.length > 0 && (
+                <div className="mt-4 grid gap-3 md:grid-cols-2">
+                  {historical.metrics.map((metric) => <TrendCard key={metric.name} metric={metric} />)}
+                </div>
               )}
             </section>
           </>
