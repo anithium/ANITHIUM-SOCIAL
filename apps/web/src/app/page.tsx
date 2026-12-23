@@ -13,6 +13,7 @@ type NotificationItem = { id: string; event_type: string; title: string; message
 type NotificationResponse = { items: NotificationItem[]; unread_count: number };
 type DashboardAnalytics = { posts: { total: number; draft: number; scheduled: number; published: number; failed: number; unknown: number }; publishing: { total_jobs: number; published: number; failed: number; scheduled: number; unknown: number } };
 type DashboardAccount = { id: string; platform: string; status: string };
+type DashboardPost = { id: string; approval_status: string };
 
 function MetricCard({ label, value, hint }: { label: string; value: string; hint: string }) {
   return <div className="metric-card">
@@ -38,6 +39,7 @@ export default function Home() {
   const [notificationBusy, setNotificationBusy] = useState(false);
   const [dashboardStats, setDashboardStats] = useState<DashboardAnalytics | null>(null);
   const [connectedChannels, setConnectedChannels] = useState(0);
+  const [pendingApprovals, setPendingApprovals] = useState(0);
   const [statsLoading, setStatsLoading] = useState(false);
 
   useEffect(() => {
@@ -67,16 +69,19 @@ export default function Home() {
     if (!activeWorkspaceId) return;
     let active = true;
     Promise.all([
-      apiRequest<DashboardAnalytics>(`/workspaces/${activeWorkspaceId}/analytics/overview`),
-      apiRequest<DashboardAccount[]>(`/workspaces/${activeWorkspaceId}/social-accounts`),
-    ]).then(([analytics, accounts]) => {
+      apiRequest<DashboardAnalytics>("/workspaces/" + activeWorkspaceId + "/analytics/overview"),
+      apiRequest<DashboardAccount[]>("/workspaces/" + activeWorkspaceId + "/social-accounts"),
+      apiRequest<DashboardPost[]>("/workspaces/" + activeWorkspaceId + "/posts?limit=100"),
+    ]).then(([analytics, accounts, posts]) => {
       if (!active) return;
       setDashboardStats(analytics);
       setConnectedChannels(accounts.filter((account) => account.status === "active").length);
+      setPendingApprovals(posts.filter((post) => post.approval_status === "pending").length);
     }).catch(() => {
       if (active) {
         setDashboardStats(null);
         setConnectedChannels(0);
+        setPendingApprovals(0);
       }
     }).finally(() => { if (active) setStatsLoading(false); });
     return () => { active = false; };
@@ -199,6 +204,7 @@ export default function Home() {
         <MetricCard label="Scheduled" value={statsLoading ? "…" : String(dashboardStats?.publishing.scheduled ?? dashboardStats?.posts.scheduled ?? 0)} hint="Upcoming publishing jobs" />
         <MetricCard label="Connected channels" value={statsLoading ? "…" : String(connectedChannels)} hint="Active social accounts" />
         <MetricCard label="Failed posts" value={statsLoading ? "…" : String(dashboardStats?.publishing.failed ?? 0)} hint="Jobs requiring attention" />
+        <MetricCard label="Pending approvals" value={statsLoading ? "…" : String(pendingApprovals)} hint="Posts waiting for review" />
       </div>
       <div className="mt-7 grid gap-5 xl:grid-cols-[1.5fr_1fr]">
         <div className="panel-card p-6">
