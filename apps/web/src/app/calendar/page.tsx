@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { apiRequest } from "@/lib/api";
 import type { Post, User, Workspace } from "@/lib/api";
 
@@ -27,6 +27,8 @@ export default function CalendarPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [hasMorePosts, setHasMorePosts] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [loadedWorkspaceId, setLoadedWorkspaceId] = useState("");
+  const requestVersion = useRef(0);
 
   useEffect(() => {
     let active = true;
@@ -48,16 +50,16 @@ export default function CalendarPage() {
   useEffect(() => {
     if (!workspaceId) return;
     let active = true;
-    setPosts([]);
+    const version = ++requestVersion.current;
     setError("");
-    setHasMorePosts(false);
     Promise.all([
       apiRequest<Post[]>(`/workspaces/${workspaceId}/posts?limit=50&offset=0`),
       apiRequest<User>("/auth/me"),
       apiRequest<Member[]>(`/workspaces/${workspaceId}/members`),
     ]).then(([items, currentUser, members]) => {
-      if (!active) return;
+      if (!active || version !== requestVersion.current) return;
       setPosts(items);
+      setLoadedWorkspaceId(workspaceId);
       setHasMorePosts(items.length === 50);
       setCurrentRole(members.find((member) => member.user_id === currentUser.id)?.role || "");
     }).catch((err: unknown) => { if (active) setError(err instanceof Error ? err.message : "Unable to load workspace content."); });
@@ -65,17 +67,21 @@ export default function CalendarPage() {
   }, [workspaceId]);
 
   async function loadMorePosts() {
-    if (!workspaceId || loadingMore || !hasMorePosts) return;
+    if (!workspaceId || loadedWorkspaceId !== workspaceId || loadingMore || !hasMorePosts) return;
+    const requestedWorkspaceId = workspaceId;
+    const requestedOffset = posts.length;
+    const version = requestVersion.current;
     setLoadingMore(true);
     setError("");
     try {
-      const items = await apiRequest<Post[]>(`/workspaces/${workspaceId}/posts?limit=50&offset=${posts.length}`);
-      setPosts((current) => [...current, ...items]);
+      const items = await apiRequest<Post[]>(`/workspaces/${requestedWorkspaceId}/posts?limit=50&offset=${requestedOffset}`);
+      if (version !== requestVersion.current) return;
+      setPosts((current) => current.length === requestedOffset ? [...current, ...items] : current);
       setHasMorePosts(items.length === 50);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Unable to load more posts.");
+      if (version === requestVersion.current) setError(err instanceof Error ? err.message : "Unable to load more posts.");
     } finally {
-      setLoadingMore(false);
+      if (version === requestVersion.current) setLoadingMore(false);
     }
   }
 
@@ -95,11 +101,13 @@ export default function CalendarPage() {
     } finally { setBusyPostId(""); }
   }
 
-  const orderedPosts = useMemo(() => [...posts].sort((a, b) => {
+  const visiblePosts = loadedWorkspaceId === workspaceId ? posts : [];
+
+  const orderedPosts = useMemo(() => [...visiblePosts].sort((a, b) => {
     const aDate = a.scheduled_at || a.published_at || a.updated_at;
     const bDate = b.scheduled_at || b.published_at || b.updated_at;
     return new Date(aDate).getTime() - new Date(bDate).getTime();
-  }), [posts]);
+  }), [visiblePosts]);
 
   const filteredPosts = useMemo(() => orderedPosts.filter((post) => {
     const matchesStatus = statusFilter === "all" || post.status === statusFilter || (statusFilter === "pending" && post.approval_status === "pending");
@@ -107,9 +115,9 @@ export default function CalendarPage() {
     return matchesStatus && matchesSearch;
   }), [orderedPosts, searchQuery, statusFilter]);
 
-  const scheduledCount = posts.filter((post) => post.status === "scheduled").length;
-  const publishedCount = posts.filter((post) => post.status === "published").length;
-  const pendingCount = posts.filter((post) => post.approval_status === "pending").length;
+  const scheduledCount = visiblePosts.filter((post) => post.status === "scheduled").length;
+  const publishedCount = visiblePosts.filter((post) => post.status === "published").length;
+  const pendingCount = visiblePosts.filter((post) => post.approval_status === "pending").length;
 
   if (loading) return <main className="grid min-h-screen place-items-center text-sm text-slate-500">Loading content calendar…</main>;
 
@@ -133,7 +141,7 @@ export default function CalendarPage() {
         {error && <p className="mt-6 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700" role="alert">{error}</p>}
 
         <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <div className="rounded-2xl border border-slate-200 bg-white p-5"><p className="text-sm text-slate-500">All posts</p><p className="mt-2 text-3xl font-semibold">{posts.length}{hasMorePosts ? "+" : ""}</p></div>
+          <div className="rounded-2xl border border-slate-200 bg-white p-5"><p className="text-sm text-slate-500">All posts</p><p className="mt-2 text-3xl font-semibold">{visiblePosts.length}{hasMorePosts && loadedWorkspaceId === workspaceId ? "+" : ""}</p></div>
           <div className="rounded-2xl border border-slate-200 bg-white p-5"><p className="text-sm text-slate-500">Scheduled</p><p className="mt-2 text-3xl font-semibold">{scheduledCount}</p></div>
           <div className="rounded-2xl border border-slate-200 bg-white p-5"><p className="text-sm text-slate-500">Published</p><p className="mt-2 text-3xl font-semibold">{publishedCount}</p></div>
           <div className="rounded-2xl border border-slate-200 bg-white p-5"><p className="text-sm text-slate-500">Pending approval</p><p className="mt-2 text-3xl font-semibold">{pendingCount}</p></div>
@@ -144,9 +152,25 @@ export default function CalendarPage() {
             <div><h2 className="font-semibold">Publishing timeline</h2><p className="mt-1 text-xs text-slate-500">Times are displayed in your browser&apos;s local timezone.</p></div>
             <Link href="/create" className="rounded-xl bg-violet-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-violet-700">Create post</Link>
           </div>
+          <div className="mt-5 grid gap-3 sm:grid-cols-[1fr_220px]">
+            <label className="grid gap-1.5 text-xs font-semibold text-slate-600">Search captions
+              <input value={searchQuery} onChange={(event) => setSearchQuery(event.target.value)} placeholder="Search post captions…" className="h-10 rounded-xl border border-slate-200 px-3 text-sm font-normal outline-none focus:border-violet-400 focus:ring-2 focus:ring-violet-100" />
+            </label>
+            <label className="grid gap-1.5 text-xs font-semibold text-slate-600">Filter by status
+              <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} className="h-10 rounded-xl border border-slate-200 bg-white px-3 text-sm font-normal">
+                <option value="all">All statuses</option>
+                <option value="draft">Draft</option>
+                <option value="scheduled">Scheduled</option>
+                <option value="published">Published</option>
+                <option value="failed">Failed</option>
+                <option value="unknown">Unknown</option>
+                <option value="pending">Pending approval</option>
+              </select>
+            </label>
+          </div>
           <div className="mt-5 space-y-3">
             {filteredPosts.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-slate-200 px-4 py-12 text-center"><p className="text-sm font-medium text-slate-600">{posts.length ? "No matching posts" : "No content yet"}</p><p className="mt-2 text-xs text-slate-400">{posts.length ? "Try another search term or status filter." : "Create a post and schedule it to see it here."}</p></div>
+              <div className="rounded-xl border border-dashed border-slate-200 px-4 py-12 text-center"><p className="text-sm font-medium text-slate-600">{visiblePosts.length ? "No matching posts" : "No content yet"}</p><p className="mt-2 text-xs text-slate-400">{visiblePosts.length ? "Try another search term or status filter." : "Create a post and schedule it to see it here."}</p></div>
             ) : filteredPosts.map((post) => {
               const date = post.scheduled_at || post.published_at || post.updated_at;
               return <article key={post.id} className="flex flex-col gap-3 rounded-xl border border-slate-100 p-4 sm:flex-row sm:items-center">
@@ -163,7 +187,7 @@ export default function CalendarPage() {
               </article>;
             })}
           </div>
-          {hasMorePosts && <div className="mt-5 flex justify-center"><button type="button" onClick={() => void loadMorePosts()} disabled={loadingMore} className="rounded-xl border border-slate-200 px-5 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">{loadingMore ? "Loading…" : "Load more posts"}</button></div>}
+          {hasMorePosts && loadedWorkspaceId === workspaceId && <div className="mt-5 flex justify-center"><button type="button" onClick={() => void loadMorePosts()} disabled={loadingMore} className="rounded-xl border border-slate-200 px-5 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">{loadingMore ? "Loading…" : "Load more posts"}</button></div>}
           {hasMorePosts && (statusFilter !== "all" || searchQuery.trim()) && <p className="mt-3 text-center text-xs text-slate-500">Search and filters apply to posts loaded so far. Load more to include older posts.</p>}
         </section>
       </div>
