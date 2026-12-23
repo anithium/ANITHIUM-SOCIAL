@@ -163,8 +163,8 @@ export default function CalendarPage() {
               </article>;
             })}
           </div>
-          {hasMorePosts && statusFilter === "all" && !searchQuery.trim() && <div className="mt-5 flex justify-center"><button type="button" onClick={() => void loadMorePosts()} disabled={loadingMore} className="rounded-xl border border-slate-200 px-5 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">{loadingMore ? "Loading…" : "Load more posts"}</button></div>}
-          {hasMorePosts && (statusFilter !== "all" || searchQuery.trim()) && <p className="mt-4 text-center text-xs text-slate-500">More posts may match. Clear filters or load more posts to search older content.</p>}
+          {hasMorePosts && <div className="mt-5 flex justify-center"><button type="button" onClick={() => void loadMorePosts()} disabled={loadingMore} className="rounded-xl border border-slate-200 px-5 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">{loadingMore ? "Loading…" : "Load more posts"}</button></div>}
+          {hasMorePosts && (statusFilter !== "all" || searchQuery.trim()) && <p className="mt-3 text-center text-xs text-slate-500">Search and filters apply to posts loaded so far. Load more to include older posts.</p>}
         </section>
       </div>
     </main>
