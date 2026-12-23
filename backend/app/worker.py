@@ -1,3 +1,4 @@
+import logging
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -12,6 +13,8 @@ from app.core.config import settings
 from app.db.models import InstagramInsightSnapshot, Notification, Post, PostVariant, PublishingJob, SocialAccount, User
 from app.services.instagram_insights import fetch_account_insights, insight_snapshot_rows
 from app.db.session import SessionFactory
+
+logger = logging.getLogger(__name__)
 
 
 async def startup(_: dict[str, Any]) -> None:
@@ -178,11 +181,17 @@ async def sync_instagram_insights(ctx: dict[str, Any]) -> dict[str, int]:
                     snapshots_saved += len(rows)
                 await db.commit()
                 accounts_processed += 1
-            except HTTPException:
+            except HTTPException as exc:
                 await db.rollback()
+                logger.warning(
+                    "Instagram insight sync skipped for account %s (HTTP %s)",
+                    account.id,
+                    exc.status_code,
+                )
                 accounts_failed += 1
             except Exception:
                 await db.rollback()
+                logger.exception("Instagram insight sync failed for account %s", account.id)
                 accounts_failed += 1
 
     return {
