@@ -15,6 +15,7 @@ def test_core_tables_are_registered() -> None:
         "refresh_tokens",
         "post_media",
         "activity_logs",
+        "workspace_invitations",
     }
     assert expected.issubset(set(Base.metadata.tables))
 
@@ -61,3 +62,18 @@ def test_activity_logs_are_workspace_scoped_and_indexed() -> None:
     index_names = {index.name for index in table.indexes}
     assert "ix_activity_logs_workspace_created" in index_names
     assert "ix_activity_logs_workspace_action_created" in index_names
+
+
+
+def test_workspace_invitations_store_only_hashed_tokens_and_expiry() -> None:
+    from app.db.models import WorkspaceInvitation
+
+    table = WorkspaceInvitation.__table__
+    assert table.c.token_hash.type.length == 64
+    assert table.c.expires_at.nullable is False
+    assert table.c.accepted_at.nullable is True
+    assert table.c.revoked_at.nullable is True
+    assert any(
+        getattr(constraint, "name", None) == "uq_workspace_invitation_token_hash"
+        for constraint in table.constraints
+    )
