@@ -1,5 +1,7 @@
 from types import SimpleNamespace
 
+import pytest
+
 from app.api.routes.posts import invalidate_post_approval
 
 
@@ -47,8 +49,6 @@ def test_edit_without_review_state_does_not_change_post() -> None:
     assert post.approval_status == "not_required"
     assert post.submitted_at == "submitted"
 
-
-import pytest
 
 @pytest.mark.parametrize(
     "required,status,expected",
