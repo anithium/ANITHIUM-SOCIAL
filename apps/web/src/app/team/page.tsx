@@ -73,8 +73,6 @@ export default function TeamPage() {
       }).catch((err) => {
         if (active) setError(err instanceof Error ? err.message : "Unable to load invitations.");
       });
-    } else {
-      setInvitations([]);
     }
     return () => { active = false; };
   }, [workspaceId, isOwner]);
