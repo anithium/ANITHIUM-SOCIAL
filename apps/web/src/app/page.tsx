@@ -11,9 +11,8 @@ const navigation = ["Overview", "Analytics", "Calendar", "Create post", "Publish
 
 type NotificationItem = { id: string; event_type: string; title: string; message: string; read_at: string | null; created_at: string };
 type NotificationResponse = { items: NotificationItem[]; unread_count: number };
-type DashboardAnalytics = { posts: { total: number; draft: number; scheduled: number; published: number; failed: number; unknown: number }; publishing: { total_jobs: number; published: number; failed: number; scheduled: number; unknown: number } };
+type DashboardAnalytics = { posts: { total: number; draft: number; scheduled: number; published: number; failed: number; unknown: number; pending_approvals: number }; publishing: { total_jobs: number; published: number; failed: number; scheduled: number; unknown: number } };
 type DashboardAccount = { id: string; platform: string; status: string };
-type DashboardPost = { id: string; approval_status: string };
 
 function MetricCard({ label, value, hint }: { label: string; value: string; hint: string }) {
   return <div className="metric-card">
@@ -71,12 +70,11 @@ export default function Home() {
     Promise.all([
       apiRequest<DashboardAnalytics>("/workspaces/" + activeWorkspaceId + "/analytics/overview"),
       apiRequest<DashboardAccount[]>("/workspaces/" + activeWorkspaceId + "/social-accounts"),
-      apiRequest<DashboardPost[]>("/workspaces/" + activeWorkspaceId + "/posts?limit=100"),
-    ]).then(([analytics, accounts, posts]) => {
+    ]).then(([analytics, accounts]) => {
       if (!active) return;
       setDashboardStats(analytics);
       setConnectedChannels(accounts.filter((account) => account.status === "active").length);
-      setPendingApprovals(posts.filter((post) => post.approval_status === "pending").length);
+      setPendingApprovals(analytics.posts.pending_approvals ?? 0);
     }).catch(() => {
       if (active) {
         setDashboardStats(null);
