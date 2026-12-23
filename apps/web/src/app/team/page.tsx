@@ -16,6 +16,8 @@ export default function TeamPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [approvalRequired, setApprovalRequired] = useState(false);
+  const [approvalSettingsBusy, setApprovalSettingsBusy] = useState(false);
 
   const loadMembers = useCallback(async (id: string) => {
     if (!id) return;
@@ -38,6 +40,11 @@ export default function TeamPage() {
   useEffect(() => {
     let active = true;
     if (workspaceId) {
+      apiRequest<{ require_post_approval: boolean }>(`/workspaces/${workspaceId}`).then((data) => {
+        if (active) setApprovalRequired(data.require_post_approval);
+      }).catch((err) => {
+        if (active) setError(err instanceof Error ? err.message : "Unable to load workspace settings.");
+      });
       apiRequest<Member[]>(`/workspaces/${workspaceId}/members`).then((data) => {
         if (active) setMembers(data);
       }).catch((err) => {
@@ -47,6 +54,20 @@ export default function TeamPage() {
     return () => { active = false; };
   }, [workspaceId]);
 
+
+  async function updateApprovalRequirement(enabled: boolean) {
+    if (!workspaceId) return;
+    setApprovalSettingsBusy(true); setError(""); setNotice("");
+    try {
+      const result = await apiRequest<{ workspace_id: string; require_post_approval: boolean }>(`/workspaces/${workspaceId}/approval-settings`, {
+        method: "PATCH", body: JSON.stringify({ require_post_approval: enabled }),
+      });
+      setApprovalRequired(result.require_post_approval);
+      setNotice(result.require_post_approval ? "Mandatory post approval enabled." : "Mandatory post approval disabled.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to update approval settings.");
+    } finally { setApprovalSettingsBusy(false); }
+  }
 
   async function addMember(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -101,6 +122,12 @@ export default function TeamPage() {
       </header>
       {error && <p role="alert" className="mt-5 rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
       {notice && <p role="status" className="mt-5 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-700">{notice}</p>}
+      <section className="mt-7 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div><h2 className="font-semibold text-slate-900">Mandatory post approval</h2><p className="mt-1 max-w-2xl text-xs leading-5 text-slate-500">When enabled, every post must be approved by an owner or approver before it can be scheduled or published. Only workspace owners can change this setting.</p></div>
+          <label className="flex items-center gap-3 text-sm font-medium text-slate-700"><span>{approvalRequired ? "Enabled" : "Disabled"}</span><input aria-label="Require approval before publishing" type="checkbox" checked={approvalRequired} disabled={approvalSettingsBusy} onChange={(event) => void updateApprovalRequirement(event.target.checked)} className="size-5 accent-violet-600" /></label>
+        </div>
+      </section>
       <section className="mt-7 grid gap-6 lg:grid-cols-[1fr_1.4fr]">
         <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
           <h2 className="font-semibold">Add a team member</h2>
