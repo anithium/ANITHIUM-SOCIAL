@@ -133,7 +133,7 @@ export default function TeamPage() {
           </div>
         </div>
       </section>
-      <p className="mt-5 text-xs text-slate-500">Note: The server enforces owner-only member management. Fine-grained editor/viewer write restrictions are being finalized before public SaaS launch.</p>
+      <p className="mt-5 text-xs text-slate-500">Workspace permissions are enforced by the API: owners manage the team, editors manage content, approvers review submissions, and viewers have read-only access.</p>
     </div>
   </main>;
 }
