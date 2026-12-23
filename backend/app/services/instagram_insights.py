@@ -64,7 +64,11 @@ def insight_snapshot_rows(
                 "value": item["value"],
                 "captured_at": captured,
             })
-    return rows
+    unique_rows: dict[tuple[object, str, str, date], dict[str, Any]] = {}
+    for row in rows:
+        key = (row["account_id"], row["metric_name"], row["period"], row["snapshot_date"])
+        unique_rows[key] = row
+    return list(unique_rows.values())
 
 
 async def fetch_account_insights(
