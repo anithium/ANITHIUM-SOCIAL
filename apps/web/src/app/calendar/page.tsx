@@ -25,6 +25,8 @@ export default function CalendarPage() {
   const [busyPostId, setBusyPostId] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [searchQuery, setSearchQuery] = useState("");
+  const [hasMorePosts, setHasMorePosts] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -46,17 +48,36 @@ export default function CalendarPage() {
   useEffect(() => {
     if (!workspaceId) return;
     let active = true;
+    setPosts([]);
+    setError("");
+    setHasMorePosts(false);
     Promise.all([
-      apiRequest<Post[]>(`/workspaces/${workspaceId}/posts?limit=100`),
+      apiRequest<Post[]>(`/workspaces/${workspaceId}/posts?limit=50&offset=0`),
       apiRequest<User>("/auth/me"),
       apiRequest<Member[]>(`/workspaces/${workspaceId}/members`),
     ]).then(([items, currentUser, members]) => {
       if (!active) return;
       setPosts(items);
+      setHasMorePosts(items.length === 50);
       setCurrentRole(members.find((member) => member.user_id === currentUser.id)?.role || "");
     }).catch((err: unknown) => { if (active) setError(err instanceof Error ? err.message : "Unable to load workspace content."); });
     return () => { active = false; };
   }, [workspaceId]);
+
+  async function loadMorePosts() {
+    if (!workspaceId || loadingMore || !hasMorePosts) return;
+    setLoadingMore(true);
+    setError("");
+    try {
+      const items = await apiRequest<Post[]>(`/workspaces/${workspaceId}/posts?limit=50&offset=${posts.length}`);
+      setPosts((current) => [...current, ...items]);
+      setHasMorePosts(items.length === 50);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to load more posts.");
+    } finally {
+      setLoadingMore(false);
+    }
+  }
 
   async function reviewPost(post: Post, decision: "approve" | "reject") {
     if (!workspaceId || busyPostId) return;
@@ -112,7 +133,7 @@ export default function CalendarPage() {
         {error && <p className="mt-6 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700" role="alert">{error}</p>}
 
         <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <div className="rounded-2xl border border-slate-200 bg-white p-5"><p className="text-sm text-slate-500">All posts</p><p className="mt-2 text-3xl font-semibold">{posts.length}</p></div>
+          <div className="rounded-2xl border border-slate-200 bg-white p-5"><p className="text-sm text-slate-500">All posts</p><p className="mt-2 text-3xl font-semibold">{posts.length}{hasMorePosts ? "+" : ""}</p></div>
           <div className="rounded-2xl border border-slate-200 bg-white p-5"><p className="text-sm text-slate-500">Scheduled</p><p className="mt-2 text-3xl font-semibold">{scheduledCount}</p></div>
           <div className="rounded-2xl border border-slate-200 bg-white p-5"><p className="text-sm text-slate-500">Published</p><p className="mt-2 text-3xl font-semibold">{publishedCount}</p></div>
           <div className="rounded-2xl border border-slate-200 bg-white p-5"><p className="text-sm text-slate-500">Pending approval</p><p className="mt-2 text-3xl font-semibold">{pendingCount}</p></div>
@@ -124,7 +145,7 @@ export default function CalendarPage() {
             <Link href="/create" className="rounded-xl bg-violet-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-violet-700">Create post</Link>
           </div>
           <div className="mt-5 space-y-3">
-            {orderedPosts.length === 0 ? (
+            {filteredPosts.length === 0 ? (
               <div className="rounded-xl border border-dashed border-slate-200 px-4 py-12 text-center"><p className="text-sm font-medium text-slate-600">{posts.length ? "No matching posts" : "No content yet"}</p><p className="mt-2 text-xs text-slate-400">{posts.length ? "Try another search term or status filter." : "Create a post and schedule it to see it here."}</p></div>
             ) : filteredPosts.map((post) => {
               const date = post.scheduled_at || post.published_at || post.updated_at;
@@ -142,6 +163,8 @@ export default function CalendarPage() {
               </article>;
             })}
           </div>
+          {hasMorePosts && statusFilter === "all" && !searchQuery.trim() && <div className="mt-5 flex justify-center"><button type="button" onClick={() => void loadMorePosts()} disabled={loadingMore} className="rounded-xl border border-slate-200 px-5 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">{loadingMore ? "Loading…" : "Load more posts"}</button></div>}
+          {hasMorePosts && (statusFilter !== "all" || searchQuery.trim()) && <p className="mt-4 text-center text-xs text-slate-500">More posts may match. Clear filters or load more posts to search older content.</p>}
         </section>
       </div>
     </main>
