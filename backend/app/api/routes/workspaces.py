@@ -1,12 +1,15 @@
+import hashlib
+import secrets
+from datetime import datetime, timedelta, timezone
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user
-from app.db.models import ActivityLog, User, Workspace, WorkspaceMember
+from app.db.models import ActivityLog, User, Workspace, WorkspaceInvitation, WorkspaceMember
 from app.db.session import get_db
 from app.schemas.auth import WorkspaceCreateRequest, WorkspaceResponse, WorkspaceUpdateRequest
 
@@ -167,6 +170,197 @@ async def remove_workspace_member(
     db.add(ActivityLog(workspace_id=workspace_id, actor_id=user.id, action="team.member_removed", entity_type="workspace_member", entity_id=str(member_id), summary=f"Removed workspace member {removed_user_id}", details={"user_id": str(removed_user_id)}))
     await db.commit()
     return None
+
+
+class WorkspaceInvitationCreateRequest(BaseModel):
+    email: EmailStr
+    role: str = Field(default="editor", pattern="^(editor|approver|viewer)$")
+    expires_in_days: int = Field(default=7, ge=1, le=30)
+
+
+class WorkspaceInvitationAcceptRequest(BaseModel):
+    token: str = Field(min_length=32, max_length=256)
+
+
+@router.post("/{workspace_id}/invitations", status_code=status.HTTP_201_CREATED)
+async def create_workspace_invitation(
+    workspace_id: UUID,
+    payload: WorkspaceInvitationCreateRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, object]:
+    membership = await get_membership(workspace_id, user.id, db)
+    if membership.role != "owner":
+        raise HTTPException(status_code=403, detail="Only workspace owners can invite members")
+
+    email = str(payload.email).strip().lower()
+    existing_member = await db.execute(
+        select(WorkspaceMember.id).join(User, User.id == WorkspaceMember.user_id).where(
+            WorkspaceMember.workspace_id == workspace_id, User.email == email
+        )
+    )
+    if existing_member.scalar_one_or_none() is not None:
+        raise HTTPException(status_code=409, detail="This user is already a workspace member")
+
+    now = datetime.now(timezone.utc)
+    pending = await db.execute(
+        select(WorkspaceInvitation.id).where(
+            WorkspaceInvitation.workspace_id == workspace_id,
+            WorkspaceInvitation.email == email,
+            WorkspaceInvitation.accepted_at.is_(None),
+            WorkspaceInvitation.revoked_at.is_(None),
+            WorkspaceInvitation.expires_at > now,
+        )
+    )
+    if pending.scalar_one_or_none() is not None:
+        raise HTTPException(status_code=409, detail="An active invitation already exists for this email")
+
+    raw_token = secrets.token_urlsafe(36)
+    invitation = WorkspaceInvitation(
+        workspace_id=workspace_id,
+        invited_by=user.id,
+        email=email,
+        role=payload.role,
+        token_hash=hashlib.sha256(raw_token.encode("utf-8")).hexdigest(),
+        expires_at=now + timedelta(days=payload.expires_in_days),
+    )
+    db.add(invitation)
+    await db.flush()
+    db.add(ActivityLog(
+        workspace_id=workspace_id,
+        actor_id=user.id,
+        action="team.invitation_created",
+        entity_type="workspace_invitation",
+        entity_id=str(invitation.id),
+        summary=f"Invited {email} as {payload.role}",
+        details={"email": email, "role": payload.role, "expires_at": invitation.expires_at.isoformat()},
+    ))
+    await db.commit()
+    return {
+        "id": str(invitation.id),
+        "email": invitation.email,
+        "role": invitation.role,
+        "expires_at": invitation.expires_at.isoformat(),
+        "token": raw_token,
+    }
+
+
+@router.get("/{workspace_id}/invitations")
+async def list_workspace_invitations(
+    workspace_id: UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> list[dict[str, object]]:
+    membership = await get_membership(workspace_id, user.id, db)
+    if membership.role != "owner":
+        raise HTTPException(status_code=403, detail="Only workspace owners can view invitations")
+    result = await db.execute(
+        select(WorkspaceInvitation).where(WorkspaceInvitation.workspace_id == workspace_id)
+        .order_by(WorkspaceInvitation.created_at.desc()).limit(100)
+    )
+    now = datetime.now(timezone.utc)
+    return [
+        {
+            "id": str(invitation.id),
+            "email": invitation.email,
+            "role": invitation.role,
+            "expires_at": invitation.expires_at.isoformat(),
+            "accepted_at": invitation.accepted_at.isoformat() if invitation.accepted_at else None,
+            "revoked_at": invitation.revoked_at.isoformat() if invitation.revoked_at else None,
+            "status": "accepted" if invitation.accepted_at else "revoked" if invitation.revoked_at else "expired" if invitation.expires_at <= now else "pending",
+        }
+        for invitation in result.scalars().all()
+    ]
+
+
+@router.delete("/{workspace_id}/invitations/{invitation_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def revoke_workspace_invitation(
+    workspace_id: UUID,
+    invitation_id: UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    membership = await get_membership(workspace_id, user.id, db)
+    if membership.role != "owner":
+        raise HTTPException(status_code=403, detail="Only workspace owners can revoke invitations")
+    result = await db.execute(
+        select(WorkspaceInvitation).where(
+            WorkspaceInvitation.id == invitation_id,
+            WorkspaceInvitation.workspace_id == workspace_id,
+        ).with_for_update()
+    )
+    invitation = result.scalar_one_or_none()
+    if invitation is None:
+        raise HTTPException(status_code=404, detail="Invitation not found")
+    if invitation.accepted_at is not None:
+        raise HTTPException(status_code=409, detail="An accepted invitation cannot be revoked")
+    if invitation.revoked_at is None:
+        invitation.revoked_at = datetime.now(timezone.utc)
+        db.add(ActivityLog(
+            workspace_id=workspace_id,
+            actor_id=user.id,
+            action="team.invitation_revoked",
+            entity_type="workspace_invitation",
+            entity_id=str(invitation.id),
+            summary=f"Revoked invitation for {invitation.email}",
+            details={"email": invitation.email},
+        ))
+        await db.commit()
+    return None
+
+
+@router.post("/invitations/accept")
+async def accept_workspace_invitation(
+    payload: WorkspaceInvitationAcceptRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, str]:
+    token_hash = hashlib.sha256(payload.token.encode("utf-8")).hexdigest()
+    result = await db.execute(
+        select(WorkspaceInvitation).where(
+            WorkspaceInvitation.token_hash == token_hash
+        ).with_for_update()
+    )
+    invitation = result.scalar_one_or_none()
+    if invitation is None:
+        raise HTTPException(status_code=404, detail="Invitation is invalid")
+    now = datetime.now(timezone.utc)
+    if invitation.revoked_at is not None:
+        raise HTTPException(status_code=410, detail="This invitation has been revoked")
+    if invitation.accepted_at is not None:
+        raise HTTPException(status_code=409, detail="This invitation has already been used")
+    if invitation.expires_at <= now:
+        raise HTTPException(status_code=410, detail="This invitation has expired")
+    if user.email.strip().lower() != invitation.email:
+        raise HTTPException(status_code=403, detail="Sign in with the email address this invitation was sent to")
+
+    existing = await db.execute(
+        select(WorkspaceMember.id).where(
+            WorkspaceMember.workspace_id == invitation.workspace_id,
+            WorkspaceMember.user_id == user.id,
+        )
+    )
+    if existing.scalar_one_or_none() is not None:
+        raise HTTPException(status_code=409, detail="You are already a member of this workspace")
+
+    member = WorkspaceMember(
+        workspace_id=invitation.workspace_id,
+        user_id=user.id,
+        role=invitation.role,
+    )
+    invitation.accepted_at = now
+    db.add(member)
+    db.add(ActivityLog(
+        workspace_id=invitation.workspace_id,
+        actor_id=user.id,
+        action="team.invitation_accepted",
+        entity_type="workspace_invitation",
+        entity_id=str(invitation.id),
+        summary=f"{user.email} accepted a workspace invitation",
+        details={"email": user.email, "role": invitation.role},
+    ))
+    await db.commit()
+    return {"workspace_id": str(invitation.workspace_id), "role": invitation.role}
 
 
 @router.get("", response_model=list[WorkspaceResponse])
