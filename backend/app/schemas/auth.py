@@ -74,3 +74,4 @@ class WorkspaceResponse(BaseModel):
     name: str
     slug: str
     owner_id: UUID
+    require_post_approval: bool = False
