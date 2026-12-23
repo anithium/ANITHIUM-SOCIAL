@@ -5,7 +5,7 @@ from typing import Any
 from arq import cron
 from arq.connections import RedisSettings
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from app.api.routes.posts import publish_post_now
@@ -142,7 +142,6 @@ async def recover_stale_publishing_jobs(ctx: dict[str, Any]) -> dict[str, int]:
 async def sync_instagram_insights(ctx: dict[str, Any]) -> dict[str, int]:
     """Collect recent daily Instagram insights and upsert them idempotently."""
     today = datetime.now(timezone.utc).date()
-    since = today - timedelta(days=7)
     accounts_processed = 0
     snapshots_saved = 0
     accounts_failed = 0
@@ -163,6 +162,15 @@ async def sync_instagram_insights(ctx: dict[str, Any]) -> dict[str, int]:
             if "instagram_manage_insights" not in (account.scopes or []):
                 continue
             try:
+                latest_snapshot = await db.scalar(
+                    select(func.max(InstagramInsightSnapshot.snapshot_date)).where(
+                        InstagramInsightSnapshot.account_id == account.id,
+                        InstagramInsightSnapshot.period == "day",
+                    )
+                )
+                first_sync_date = today - timedelta(days=30)
+                backfill_start = (latest_snapshot - timedelta(days=1)) if latest_snapshot else first_sync_date
+                since = max(backfill_start, today - timedelta(days=89))
                 metrics = await fetch_account_insights(
                     account, since=since, until=today, period="day"
                 )
