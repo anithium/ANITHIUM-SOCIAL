@@ -47,8 +47,6 @@ export default function TeamPage() {
     return () => { active = false; };
   }, [workspaceId]);
 
-  const currentRole = members.find((member) => member.user_id === members.find((item) => item.role === "owner")?.user_id)?.role;
-  const isOwner = members.some((member) => member.role === "owner");
 
   async function addMember(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
