@@ -5,6 +5,8 @@ import Link from "next/link";
 import { apiRequest, type Workspace } from "@/lib/api";
 
 type Member = { id: string; user_id: string; email: string; full_name: string; role: string };
+type Invitation = { id: string; email: string; role: string; expires_at: string; accepted_at: string | null; revoked_at: string | null; status: "pending" | "accepted" | "revoked" | "expired" };
+
 
 export default function TeamPage() {
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
@@ -18,6 +20,11 @@ export default function TeamPage() {
   const [notice, setNotice] = useState("");
   const [approvalRequired, setApprovalRequired] = useState(false);
   const [approvalSettingsBusy, setApprovalSettingsBusy] = useState(false);
+  const [inviteEmail, setInviteEmail] = useState("");
+  const [inviteRole, setInviteRole] = useState("editor");
+  const [invitations, setInvitations] = useState<Invitation[]>([]);
+  const [inviteBusy, setInviteBusy] = useState(false);
+  const [inviteLink, setInviteLink] = useState("");
 
   const loadMembers = useCallback(async (id: string) => {
     if (!id) return;
@@ -85,6 +92,47 @@ export default function TeamPage() {
     } finally { setBusy(false); }
   }
 
+  async function createInvitation(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!workspaceId) return;
+    setInviteBusy(true); setError(""); setNotice(""); setInviteLink("");
+    try {
+      const result = await apiRequest<{ id: string; token: string; expires_at: string }>(`/workspaces/${workspaceId}/invitations`, {
+        method: "POST",
+        body: JSON.stringify({ email: inviteEmail.trim().toLowerCase(), role: inviteRole, expires_in_days: 7 }),
+      });
+      const link = `${window.location.origin}/invitations/accept?token=${encodeURIComponent(result.token)}`;
+      setInviteLink(link);
+      setInvitations((items) => [{ id: result.id, email: inviteEmail.trim().toLowerCase(), role: inviteRole, expires_at: result.expires_at, accepted_at: null, revoked_at: null, status: "pending" }, ...items]);
+      setInviteEmail("");
+      setNotice("Invitation created. Copy and share the secure link with the invitee.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to create invitation.");
+    } finally { setInviteBusy(false); }
+  }
+
+  async function copyInvitationLink() {
+    if (!inviteLink) return;
+    try {
+      await navigator.clipboard.writeText(inviteLink);
+      setNotice("Invitation link copied.");
+    } catch {
+      setError("Clipboard access was blocked. Select and copy the invitation link manually.");
+    }
+  }
+
+  async function revokeInvitation(invitation: Invitation) {
+    if (!workspaceId || !window.confirm(`Revoke the invitation for ${invitation.email}?`)) return;
+    setInviteBusy(true); setError(""); setNotice("");
+    try {
+      await apiRequest(`/workspaces/${workspaceId}/invitations/${invitation.id}`, { method: "DELETE" });
+      setInvitations((items) => items.map((item) => item.id === invitation.id ? { ...item, status: "revoked", revoked_at: new Date().toISOString() } : item));
+      setNotice("Invitation revoked.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to revoke invitation.");
+    } finally { setInviteBusy(false); }
+  }
+
   async function updateMemberRole(member: Member, nextRole: string) {
     if (!workspaceId || member.role === nextRole) return;
     setBusy(true); setError(""); setNotice("");
@@ -128,6 +176,19 @@ export default function TeamPage() {
           <div><h2 className="font-semibold text-slate-900">Mandatory post approval</h2><p className="mt-1 max-w-2xl text-xs leading-5 text-slate-500">When enabled, every post must be approved by an owner or approver before it can be scheduled or published. Only workspace owners can change this setting.</p></div>
           <label className="flex items-center gap-3 text-sm font-medium text-slate-700"><span>{approvalRequired ? "Enabled" : "Disabled"}</span><input aria-label="Require approval before publishing" type="checkbox" checked={approvalRequired} disabled={approvalSettingsBusy || workspaces.find((workspace) => workspace.id === workspaceId)?.owner_id !== members.find((member) => member.role === "owner")?.user_id} onChange={(event) => void updateApprovalRequirement(event.target.checked)} className="size-5 accent-violet-600" /></label>
         </div>
+      </section>
+      <section className="mt-7 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+        <div><h2 className="font-semibold text-slate-900">Invite a teammate</h2><p className="mt-1 text-xs leading-5 text-slate-500">Create a secure, single-use invitation link. The recipient must sign in with the invited email address. Links expire after 7 days.</p></div>
+        <form onSubmit={createInvitation} className="mt-4 grid gap-3 md:grid-cols-[1fr_180px_auto]">
+          <input aria-label="Invitee email" type="email" required maxLength={320} value={inviteEmail} onChange={(event) => setInviteEmail(event.target.value)} placeholder="teammate@example.com" className="h-11 rounded-lg border border-slate-200 px-3 text-sm" />
+          <select aria-label="Invitation role" value={inviteRole} onChange={(event) => setInviteRole(event.target.value)} className="h-11 rounded-lg border border-slate-200 bg-white px-3 text-sm"><option value="editor">Editor</option><option value="approver">Approver</option><option value="viewer">Viewer</option></select>
+          <button disabled={inviteBusy || !workspaceId || !inviteEmail.trim()} className="rounded-lg bg-violet-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{inviteBusy ? "Please wait…" : "Create invitation"}</button>
+        </form>
+        {inviteLink && <div className="mt-4 rounded-xl bg-violet-50 p-3"><p className="text-xs font-semibold text-violet-900">Share this invitation link</p><p className="mt-2 break-all text-xs text-violet-800">{inviteLink}</p><button type="button" onClick={() => void copyInvitationLink()} className="mt-3 rounded-lg bg-violet-600 px-3 py-2 text-xs font-semibold text-white">Copy invitation link</button></div>}
+        <div className="mt-5"><h3 className="text-sm font-semibold text-slate-800">Recent invitations</h3><div className="mt-2 divide-y divide-slate-100">
+          {invitations.map((invitation) => <div key={invitation.id} className="flex flex-wrap items-center gap-3 py-3"><div className="min-w-0 flex-1"><p className="truncate text-sm font-medium text-slate-800">{invitation.email}</p><p className="text-xs text-slate-500">{invitation.role} · expires {new Date(invitation.expires_at).toLocaleDateString()}</p></div><span className={`rounded-full px-2.5 py-1 text-xs font-medium capitalize ${invitation.status === "pending" ? "bg-amber-50 text-amber-700" : invitation.status === "accepted" ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-600"}`}>{invitation.status}</span>{invitation.status === "pending" && <button type="button" disabled={inviteBusy} onClick={() => void revokeInvitation(invitation)} className="text-xs font-semibold text-rose-600">Revoke</button>}</div>)}
+          {invitations.length === 0 && <p className="py-4 text-xs text-slate-500">No invitations created yet.</p>}
+        </div></div>
       </section>
       <section className="mt-7 grid gap-6 lg:grid-cols-[1fr_1.4fr]">
         <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
