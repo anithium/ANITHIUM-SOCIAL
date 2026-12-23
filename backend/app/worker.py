@@ -5,10 +5,12 @@ from arq import cron
 from arq.connections import RedisSettings
 from fastapi import HTTPException
 from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from app.api.routes.posts import publish_post_now
 from app.core.config import settings
-from app.db.models import Notification, Post, PostVariant, PublishingJob, User
+from app.db.models import InstagramInsightSnapshot, Notification, Post, PostVariant, PublishingJob, SocialAccount, User
+from app.services.instagram_insights import fetch_account_insights, insight_snapshot_rows
 from app.db.session import SessionFactory
 
 
@@ -134,11 +136,68 @@ async def recover_stale_publishing_jobs(ctx: dict[str, Any]) -> dict[str, int]:
 
 
 
+async def sync_instagram_insights(ctx: dict[str, Any]) -> dict[str, int]:
+    """Collect recent daily Instagram insights and upsert them idempotently."""
+    today = datetime.now(timezone.utc).date()
+    since = today - timedelta(days=7)
+    accounts_processed = 0
+    snapshots_saved = 0
+    accounts_failed = 0
+
+    async with SessionFactory() as db:
+        result = await db.execute(
+            select(SocialAccount)
+            .where(
+                SocialAccount.platform == "instagram",
+                SocialAccount.status == "active",
+            )
+            .order_by(SocialAccount.created_at.asc())
+            .limit(100)
+        )
+        accounts = result.scalars().all()
+
+        for account in accounts:
+            if "instagram_manage_insights" not in (account.scopes or []):
+                continue
+            try:
+                metrics = await fetch_account_insights(
+                    account, since=since, until=today, period="day"
+                )
+                rows = insight_snapshot_rows(account.id, metrics)
+                if rows:
+                    statement = pg_insert(InstagramInsightSnapshot).values(rows)
+                    statement = statement.on_conflict_do_update(
+                        constraint="uq_instagram_insight_snapshot",
+                        set_={
+                            "value": statement.excluded.value,
+                            "captured_at": statement.excluded.captured_at,
+                            "updated_at": statement.excluded.updated_at,
+                        },
+                    )
+                    await db.execute(statement)
+                    snapshots_saved += len(rows)
+                await db.commit()
+                accounts_processed += 1
+            except HTTPException:
+                await db.rollback()
+                accounts_failed += 1
+            except Exception:
+                await db.rollback()
+                accounts_failed += 1
+
+    return {
+        "accounts_processed": accounts_processed,
+        "snapshots_saved": snapshots_saved,
+        "accounts_failed": accounts_failed,
+    }
+
+
 class WorkerSettings:
-    functions = [worker_health_check, process_scheduled_posts]
+    functions = [worker_health_check, process_scheduled_posts, sync_instagram_insights]
     cron_jobs = [
         cron(process_scheduled_posts, minute=set(range(60)), run_at_startup=True),
         cron(recover_stale_publishing_jobs, minute=set(range(60))),
+        cron(sync_instagram_insights, hour={4}, minute={15}),
     ]
     on_startup = startup
     on_shutdown = shutdown
