@@ -9,7 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, require_workspace_member, require_workspace_role
-from app.db.models import MediaAsset, Notification, Post, PostMedia, PostVariant, PublishingJob, SocialAccount, User, Workspace
+from app.db.models import ActivityLog, MediaAsset, Notification, Post, PostMedia, PostVariant, PublishingJob, SocialAccount, User, Workspace
 from app.db.session import get_db
 from app.core.config import settings
 from app.core.security import decrypt_secret
@@ -111,6 +111,7 @@ async def submit_post_for_approval(
     if post.approval_status == "pending":
         raise HTTPException(status_code=409, detail="This post is already awaiting approval")
     post.approval_status = "pending"
+    db.add(ActivityLog(workspace_id=workspace_id, actor_id=user.id, action="post.submitted_for_approval", entity_type="post", entity_id=str(post.id), summary="Submitted a post for approval"))
     post.submitted_at = datetime.now(timezone.utc)
     post.reviewed_by = None
     post.reviewed_at = None
@@ -135,6 +136,7 @@ async def decide_post_review(
     post.reviewed_at = datetime.now(timezone.utc)
     post.review_comment = comment.strip() or None
     message = comment.strip() or ("Your post is approved and ready to schedule." if approved else "Your post was rejected. Please review and update it.")
+    db.add(ActivityLog(workspace_id=workspace_id, actor_id=user.id, action="post." + post.approval_status, entity_type="post", entity_id=str(post.id), summary="Post " + post.approval_status, details={"comment": comment.strip()}))
     db.add(Notification(user_id=post.created_by, workspace_id=workspace_id, post_id=post.id, event_type=post.approval_status, title="Post approved" if approved else "Post needs changes", message=message[:500]))
     await db.commit()
     return {"status": post.approval_status, "post_id": str(post.id)}
@@ -191,6 +193,8 @@ async def create_post(
         status="draft",
     )
     db.add(post)
+    await db.flush()
+    db.add(ActivityLog(workspace_id=workspace_id, actor_id=user.id, action="post.created", entity_type="post", entity_id=str(post.id), summary="Created a draft post"))
     await db.commit()
     await db.refresh(post)
     return PostResponse.model_validate(post)
@@ -293,6 +297,7 @@ async def retry_failed_publishing_job(
     post.status = "scheduled"
     post.scheduled_at = retry_at
     variant.status = "scheduled"
+    db.add(ActivityLog(workspace_id=workspace_id, actor_id=user.id, action="post.retry_queued", entity_type="post", entity_id=str(post.id), summary="Queued a failed post for manual retry", details={"job_id": str(job.id)}))
     await db.commit()
     return {"status": "scheduled", "job_id": str(job.id), "post_id": str(post.id), "scheduled_at": retry_at.isoformat()}
 
@@ -322,6 +327,7 @@ async def update_post(
         raise HTTPException(status_code=409, detail="Only draft posts can be edited")
     post.caption = payload.caption
     invalidate_post_approval(post)
+    db.add(ActivityLog(workspace_id=workspace_id, actor_id=user.id, action="post.updated", entity_type="post", entity_id=str(post.id), summary="Updated a draft post"))
     await db.commit()
     await db.refresh(post)
     return PostResponse.model_validate(post)
@@ -338,6 +344,7 @@ async def delete_post(
     post = await get_workspace_post(workspace_id, post_id, db)
     if post.status != "draft":
         raise HTTPException(status_code=409, detail="Only draft posts can be deleted")
+    db.add(ActivityLog(workspace_id=workspace_id, actor_id=user.id, action="post.deleted", entity_type="post", entity_id=str(post.id), summary="Deleted a draft post"))
     await db.delete(post)
     await db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
@@ -837,6 +844,7 @@ async def schedule_post(
     post.scheduled_at = scheduled_at
     variant.status = "scheduled"
     db.add(job)
+    db.add(ActivityLog(workspace_id=workspace_id, actor_id=user.id, action="post.scheduled", entity_type="post", entity_id=str(post.id), summary="Scheduled a post", details={"scheduled_at": scheduled_at.isoformat()}))
     await db.commit()
     await db.refresh(job)
     return {
@@ -882,5 +890,6 @@ async def cancel_scheduled_post(
         variant.status = "draft"
     post.status = "draft"
     post.scheduled_at = None
+    db.add(ActivityLog(workspace_id=workspace_id, actor_id=user.id, action="post.schedule_cancelled", entity_type="post", entity_id=str(post.id), summary="Cancelled a scheduled post"))
     await db.commit()
     return {"status": "cancelled", "post_id": str(post.id)}
