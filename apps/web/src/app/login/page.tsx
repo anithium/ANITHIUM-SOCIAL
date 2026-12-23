@@ -1,13 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { Suspense, useState } from "react";
 import type { FormEvent } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { apiRequest } from "@/lib/api";
 import type { SessionResponse } from "@/lib/api";
 
-export default function LoginPage() {
+function LoginContent() {
+  const searchParams = useSearchParams();
   const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -23,7 +24,9 @@ export default function LoginPage() {
         method: "POST",
         body: JSON.stringify({ email, password }),
       });
-      router.replace("/");
+      const next = searchParams.get("next");
+      const destination = next && next.startsWith("/") && !next.startsWith("//") ? next : "/";
+      router.replace(destination);
       router.refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to sign in.");
@@ -59,4 +62,9 @@ export default function LoginPage() {
       </aside>
     </main>
   );
+}
+
+
+export default function LoginPage() {
+  return <Suspense fallback={<main className="grid min-h-screen place-items-center text-sm text-slate-500">Loading sign in…</main>}><LoginContent /></Suspense>;
 }
