@@ -60,3 +60,18 @@ async def require_workspace_member(
     if membership is None:
         raise HTTPException(status_code=404, detail="Workspace not found")
     return membership
+
+
+async def require_workspace_role(
+    workspace_id: UUID,
+    user: User,
+    db: AsyncSession,
+    allowed_roles: set[str],
+) -> WorkspaceMember:
+    membership = await require_workspace_member(workspace_id, user, db)
+    if membership.role not in allowed_roles:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Your workspace role does not allow this action",
+        )
+    return membership
