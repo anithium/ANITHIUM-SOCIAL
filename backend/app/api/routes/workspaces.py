@@ -35,6 +35,9 @@ class WorkspaceMemberAddRequest(BaseModel):
     email: str = Field(min_length=3, max_length=320)
     role: str = Field(default="editor", pattern="^(editor|approver|viewer)$")
 
+class WorkspaceMemberRoleUpdateRequest(BaseModel):
+    role: str = Field(pattern="^(editor|approver|viewer)$")
+
 
 @router.get("/{workspace_id}/members")
 async def list_workspace_members(
@@ -81,6 +84,34 @@ async def add_workspace_member(
     await db.refresh(member)
     return {"id": str(member.id), "user_id": str(target.id), "email": target.email, "role": member.role}
 
+
+
+
+@router.patch("/{workspace_id}/members/{member_id}")
+async def update_workspace_member_role(
+    workspace_id: UUID,
+    member_id: UUID,
+    payload: WorkspaceMemberRoleUpdateRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, str]:
+    membership = await get_membership(workspace_id, user.id, db)
+    if membership.role != "owner":
+        raise HTTPException(status_code=403, detail="Only workspace owners can manage member roles")
+    result = await db.execute(
+        select(WorkspaceMember).where(
+            WorkspaceMember.id == member_id,
+            WorkspaceMember.workspace_id == workspace_id,
+        ).with_for_update()
+    )
+    target = result.scalar_one_or_none()
+    if target is None:
+        raise HTTPException(status_code=404, detail="Workspace member not found")
+    if target.role == "owner":
+        raise HTTPException(status_code=409, detail="The workspace owner role cannot be changed")
+    target.role = payload.role
+    await db.commit()
+    return {"id": str(target.id), "user_id": str(target.user_id), "role": target.role}
 
 @router.delete("/{workspace_id}/members/{member_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def remove_workspace_member(
