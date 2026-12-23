@@ -11,8 +11,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, require_workspace_member
 from app.core.config import settings
-from app.core.security import decrypt_secret
-from app.db.models import Post, PostVariant, PublishingJob, SocialAccount, User
+from app.db.models import InstagramInsightSnapshot, Post, PostVariant, PublishingJob, SocialAccount, User
+from app.services.instagram_insights import fetch_account_insights
 from app.db.session import get_db
 
 router = APIRouter(
@@ -205,56 +205,12 @@ async def instagram_account_insights(
     account = result.scalar_one_or_none()
     if account is None:
         raise HTTPException(status_code=404, detail="Instagram account not found in this workspace.")
-    if account.status != "active" or not account.access_token_encrypted:
-        raise HTTPException(status_code=409, detail="Reconnect this Instagram account before loading insights.")
-    if "instagram_manage_insights" not in (account.scopes or []):
-        raise HTTPException(
-            status_code=409,
-            detail="Insights permission is missing. Disconnect is not required; reconnect Instagram and grant instagram_manage_insights.",
-        )
-
-    try:
-        access_token = decrypt_secret(account.access_token_encrypted)
-    except (ValueError, RuntimeError):
-        raise HTTPException(status_code=503, detail="The Instagram credential cannot be read. Reconnect the account.") from None
-
-    params: dict[str, str] = {
-        "metric": "reach,profile_views,total_interactions,follower_count",
-        "period": period,
-        "access_token": access_token,
-    }
-    if start:
-        params["since"] = str(int(start.timestamp()))
-    if end:
-        params["until"] = str(int(end.timestamp()))
-
-    base = f"https://graph.facebook.com/{settings.meta_graph_api_version}"
-    try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(20.0, connect=5.0), follow_redirects=False) as client:
-            response = await client.get(f"{base}/{account.provider_account_id}/insights", params=params)
-    except httpx.TimeoutException:
-        raise HTTPException(status_code=504, detail="Meta timed out while loading Instagram insights.") from None
-    except httpx.RequestError:
-        raise HTTPException(status_code=502, detail="Unable to reach Meta for Instagram insights.") from None
-
-    try:
-        payload = response.json()
-    except ValueError:
-        raise HTTPException(status_code=502, detail="Meta returned an invalid insights response.") from None
-    if not isinstance(payload, dict):
-        raise HTTPException(status_code=502, detail="Meta returned an unexpected insights response.")
-    if response.is_error or isinstance(payload.get("error"), dict):
-        error = payload.get("error")
-        code = error.get("code") if isinstance(error, dict) else None
-        if code == 190:
-            raise HTTPException(status_code=409, detail="Instagram authorization expired. Reconnect the account.")
-        if code == 200:
-            raise HTTPException(status_code=403, detail="Meta denied Instagram insights access. Check App Review and granted permissions.")
-        if code == 80002 or response.status_code == 429:
-            raise HTTPException(status_code=429, detail="Instagram insights rate limit reached. Try again later.")
-        raise HTTPException(status_code=502, detail="Meta could not provide Instagram insights. Verify account eligibility and requested metrics.")
-
-    metrics = _normalize_insights_metrics(payload.get("data"))
+    metrics = await fetch_account_insights(
+        account,
+        since=since,
+        until=until,
+        period=period,
+    )
 
     return {
         "account_id": str(account.id),
@@ -387,3 +343,73 @@ async def export_analytics_csv(
         media_type="text/csv; charset=utf-8",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
+
+
+
+@router.get("/instagram/{account_id}/history")
+async def instagram_account_insights_history(
+    workspace_id: UUID,
+    account_id: UUID,
+    period: str = Query(default="day", pattern="^(day|week|days_28)$"),
+    since: date | None = Query(default=None, description="Inclusive UTC date"),
+    until: date | None = Query(default=None, description="Inclusive UTC date"),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, object]:
+    """Return persisted Instagram insight snapshots for a workspace account."""
+    await require_workspace_member(workspace_id, user, db)
+    _utc_bounds(since, until)
+    if since and until and (until - since).days > 365:
+        raise HTTPException(status_code=422, detail="Historical Instagram insights are limited to 365 days.")
+
+    account_result = await db.execute(
+        select(SocialAccount).where(
+            SocialAccount.id == account_id,
+            SocialAccount.workspace_id == workspace_id,
+            SocialAccount.platform == "instagram",
+        )
+    )
+    account = account_result.scalar_one_or_none()
+    if account is None:
+        raise HTTPException(status_code=404, detail="Instagram account not found in this workspace.")
+
+    filters = [
+        InstagramInsightSnapshot.account_id == account.id,
+        InstagramInsightSnapshot.period == period,
+    ]
+    if since:
+        filters.append(InstagramInsightSnapshot.snapshot_date >= since)
+    if until:
+        filters.append(InstagramInsightSnapshot.snapshot_date <= until)
+
+    result = await db.execute(
+        select(InstagramInsightSnapshot)
+        .where(*filters)
+        .order_by(InstagramInsightSnapshot.metric_name.asc(), InstagramInsightSnapshot.snapshot_date.asc())
+    )
+    snapshots = result.scalars().all()
+    metrics: dict[str, dict[str, object]] = {}
+    latest_captured_at: datetime | None = None
+    for snapshot in snapshots:
+        metric = metrics.setdefault(
+            snapshot.metric_name,
+            {"name": snapshot.metric_name, "period": snapshot.period, "values": []},
+        )
+        values = metric["values"]
+        if isinstance(values, list):
+            values.append({
+                "value": snapshot.value,
+                "end_time": snapshot.snapshot_date.isoformat(),
+            })
+        if latest_captured_at is None or snapshot.captured_at > latest_captured_at:
+            latest_captured_at = snapshot.captured_at
+
+    return {
+        "account_id": str(account.id),
+        "account_name": account.account_name,
+        "period": period,
+        "range": {"since": since.isoformat() if since else None, "until": until.isoformat() if until else None, "timezone": "UTC"},
+        "metrics": list(metrics.values()),
+        "latest_captured_at": latest_captured_at.isoformat() if latest_captured_at else None,
+        "source": "Anithium Social historical snapshots",
+    }
