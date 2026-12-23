@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_user, require_workspace_member
+from app.api.deps import get_current_user, require_workspace_member, require_workspace_role
 from app.db.models import MediaAsset, Notification, Post, PostMedia, PostVariant, PublishingJob, SocialAccount, User
 from app.db.session import get_db
 from app.core.config import settings
@@ -85,7 +85,7 @@ async def submit_post_for_approval(
     workspace_id: UUID, post_id: UUID,
     user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db),
 ) -> dict[str, str]:
-    await require_workspace_member(workspace_id, user, db)
+    await require_workspace_role(workspace_id, user, db, {"owner", "editor"})
     post = await get_workspace_post(workspace_id, post_id, db)
     if post.status != "draft":
         raise HTTPException(status_code=409, detail="Only draft posts can be submitted for approval")
@@ -163,7 +163,7 @@ async def create_post(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> PostResponse:
-    await require_workspace_member(workspace_id, user, db)
+    await require_workspace_role(workspace_id, user, db, {"owner", "editor"})
     post = Post(
         workspace_id=workspace_id,
         created_by=user.id,
@@ -225,7 +225,7 @@ async def retry_failed_publishing_job(
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, object]:
     """Queue a definite failed job for one manual retry; unknown outcomes stay blocked."""
-    await require_workspace_member(workspace_id, user, db)
+    await require_workspace_role(workspace_id, user, db, {"owner", "editor"})
     result = await db.execute(
         select(PublishingJob, PostVariant, Post, SocialAccount)
         .join(PostVariant, PostVariant.id == PublishingJob.post_variant_id)
@@ -291,7 +291,7 @@ async def update_post(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> PostResponse:
-    await require_workspace_member(workspace_id, user, db)
+    await require_workspace_role(workspace_id, user, db, {"owner", "editor"})
     post = await get_workspace_post(workspace_id, post_id, db)
     if post.status != "draft":
         raise HTTPException(status_code=409, detail="Only draft posts can be edited")
@@ -308,7 +308,7 @@ async def delete_post(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> Response:
-    await require_workspace_member(workspace_id, user, db)
+    await require_workspace_role(workspace_id, user, db, {"owner", "editor"})
     post = await get_workspace_post(workspace_id, post_id, db)
     if post.status != "draft":
         raise HTTPException(status_code=409, detail="Only draft posts can be deleted")
@@ -360,7 +360,7 @@ async def attach_post_media(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, object]:
-    await require_workspace_member(workspace_id, user, db)
+    await require_workspace_role(workspace_id, user, db, {"owner", "editor"})
     post = await get_workspace_post(workspace_id, post_id, db)
     if post.status != "draft":
         raise HTTPException(status_code=409, detail="Only draft posts can be edited")
@@ -398,7 +398,7 @@ async def detach_post_media(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> Response:
-    await require_workspace_member(workspace_id, user, db)
+    await require_workspace_role(workspace_id, user, db, {"owner", "editor"})
     post = await get_workspace_post(workspace_id, post_id, db)
     if post.status != "draft":
         raise HTTPException(status_code=409, detail="Only draft posts can be edited")
@@ -465,7 +465,7 @@ async def create_post_variant(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, object]:
-    await require_workspace_member(workspace_id, user, db)
+    await require_workspace_role(workspace_id, user, db, {"owner", "editor"})
     post = await get_workspace_post(workspace_id, post_id, db)
     if post.status != "draft":
         raise HTTPException(status_code=409, detail="Only draft posts can be edited")
@@ -509,7 +509,7 @@ async def update_post_variant(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, object]:
-    await require_workspace_member(workspace_id, user, db)
+    await require_workspace_role(workspace_id, user, db, {"owner", "editor"})
     post = await get_workspace_post(workspace_id, post_id, db)
     if post.status != "draft":
         raise HTTPException(status_code=409, detail="Only draft posts can be edited")
@@ -540,7 +540,7 @@ async def delete_post_variant(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> Response:
-    await require_workspace_member(workspace_id, user, db)
+    await require_workspace_role(workspace_id, user, db, {"owner", "editor"})
     post = await get_workspace_post(workspace_id, post_id, db)
     if post.status != "draft":
         raise HTTPException(status_code=409, detail="Only draft posts can be edited")
@@ -569,7 +569,7 @@ async def publish_post_now(
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, object]:
     """Publish one JPEG image or MP4 Reel to a connected Instagram professional account."""
-    await require_workspace_member(workspace_id, user, db)
+    await require_workspace_role(workspace_id, user, db, {"owner", "editor"})
     post = await get_workspace_post(workspace_id, post_id, db)
     if post.status not in {"draft", "scheduled"}:
         raise HTTPException(status_code=409, detail="Only draft or scheduled posts can be published")
@@ -742,7 +742,7 @@ async def schedule_post(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, object]:
-    await require_workspace_member(workspace_id, user, db)
+    await require_workspace_role(workspace_id, user, db, {"owner", "editor"})
     post = await get_workspace_post(workspace_id, post_id, db)
     if post.status != "draft":
         raise HTTPException(status_code=409, detail="Only draft posts can be scheduled")
@@ -816,7 +816,7 @@ async def cancel_scheduled_post(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, str]:
-    await require_workspace_member(workspace_id, user, db)
+    await require_workspace_role(workspace_id, user, db, {"owner", "editor"})
     post = await get_workspace_post(workspace_id, post_id, db)
     if post.status != "scheduled":
         raise HTTPException(status_code=409, detail="Only scheduled posts can be cancelled")
