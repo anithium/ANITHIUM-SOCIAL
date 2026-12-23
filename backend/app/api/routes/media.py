@@ -12,7 +12,7 @@ from fastapi.responses import FileResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_user, require_workspace_member
+from app.api.deps import get_current_user, require_workspace_member, require_workspace_role
 from app.core.config import settings
 from app.db.models import MediaAsset, User
 from app.db.session import get_db
@@ -152,7 +152,7 @@ async def upload_media(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, object]:
-    await require_workspace_member(workspace_id, user, db)
+    await require_workspace_role(workspace_id, user, db, {"owner", "editor"})
 
     original_name = Path(file.filename or "upload").name
     original_name = "".join(ch for ch in original_name if ch.isprintable())[:255] or "upload"
@@ -267,7 +267,7 @@ async def delete_media(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> None:
-    await require_workspace_member(workspace_id, user, db)
+    await require_workspace_role(workspace_id, user, db, {"owner", "editor"})
     result = await db.execute(
         select(MediaAsset).where(
             MediaAsset.id == asset_id,
