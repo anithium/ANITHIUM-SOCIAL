@@ -66,7 +66,6 @@ export default function Home() {
   useEffect(() => {
     if (!activeWorkspaceId) return;
     let active = true;
-    setStatsLoading(true);
     Promise.all([
       apiRequest<DashboardAnalytics>(`/workspaces/${activeWorkspaceId}/analytics/overview`),
       apiRequest<DashboardAccount[]>(`/workspaces/${activeWorkspaceId}/social-accounts`),
@@ -158,7 +157,7 @@ export default function Home() {
         <div><p className="font-semibold tracking-tight">ANITHIUM</p><p className="text-xs text-[var(--muted)]">SOCIAL</p></div>
       </div>
       <p className="section-label">WORKSPACE</p>
-      <label className="workspace-switcher"><span className="workspace-avatar">{activeWorkspace?.name?.slice(0, 1).toUpperCase() || "W"}</span><select aria-label="Active workspace" value={activeWorkspace?.id || ""} onChange={(event) => setActiveWorkspaceId(event.target.value)} className="min-w-0 flex-1 truncate bg-transparent text-sm outline-none"><option value="" disabled>Select workspace</option>{workspaces.map((workspace) => <option key={workspace.id} value={workspace.id}>{workspace.name}</option>)}</select></label>
+      <label className="workspace-switcher"><span className="workspace-avatar">{activeWorkspace?.name?.slice(0, 1).toUpperCase() || "W"}</span><select aria-label="Active workspace" value={activeWorkspace?.id || ""} onChange={(event) => { setStatsLoading(true); setActiveWorkspaceId(event.target.value); }} className="min-w-0 flex-1 truncate bg-transparent text-sm outline-none"><option value="" disabled>Select workspace</option>{workspaces.map((workspace) => <option key={workspace.id} value={workspace.id}>{workspace.name}</option>)}</select></label>
       <p className="section-label mt-8">PUBLISHING</p>
       <nav className="grid gap-1">{navigation.map((item, index) => item === "Create post" ? (
         <Link key={item} href="/create" className="nav-item"><span className="nav-dot">＋</span>{item}</Link>
