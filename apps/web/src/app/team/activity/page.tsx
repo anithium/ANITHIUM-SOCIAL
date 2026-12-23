@@ -35,7 +35,6 @@ function TeamActivityContent() {
 
   useEffect(() => {
     let active = true;
-    setLoading(true);
     apiRequest<{ items: ActivityItem[]; limit: number; offset: number }>(
       `/workspaces/${workspaceId}/activity?limit=50&offset=${offset}`
     ).then((data) => {
@@ -62,7 +61,7 @@ function TeamActivityContent() {
         {!loading && items.length === 0 && <p className="py-12 text-center text-sm text-slate-500">No activity has been recorded yet.</p>}
         {loading && <p className="py-8 text-center text-sm text-slate-500">Loading activity…</p>}
       </section>
-      {hasMore && !loading && <div className="mt-5 text-center"><button onClick={() => setOffset((value) => value + 50)} className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-700">Load more</button></div>}
+      {hasMore && !loading && <div className="mt-5 text-center"><button onClick={() => { setLoading(true); setOffset((value) => value + 50); }} className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-700">Load more</button></div>}
     </div>
   </main>;
 }
