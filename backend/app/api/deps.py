@@ -13,6 +13,17 @@ from app.db.session import get_db
 bearer_scheme = HTTPBearer(auto_error=False)
 
 
+def cookie_request_origin_is_trusted(request: Request, frontend_url: str) -> bool:
+    """Require exact origin validation for cookie-authenticated state changes.
+
+    Safe HTTP methods do not mutate server state and may be initiated by normal
+    browser navigations that omit the Origin header (for example, CSV downloads).
+    """
+    if request.method.upper() in {"GET", "HEAD", "OPTIONS"}:
+        return True
+    return request.headers.get("origin") == frontend_url
+
+
 async def get_current_user(
     request: Request,
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
@@ -23,7 +34,7 @@ async def get_current_user(
 
     # Cookie-authenticated browser requests must originate from our configured UI.
     if not bearer_token and cookie_token:
-        if request.headers.get("origin") != settings.frontend_url:
+        if not cookie_request_origin_is_trusted(request, settings.frontend_url):
             raise HTTPException(status_code=403, detail="Untrusted request origin")
 
     token = bearer_token or cookie_token
