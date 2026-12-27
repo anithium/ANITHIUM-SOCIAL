@@ -132,3 +132,23 @@ def test_normalize_insights_metrics_supports_total_value_payload() -> None:
     assert metrics == [
         {"name": "total_interactions", "title": None, "description": None, "period": "day", "values": [{"value": 42}]},
     ]
+
+
+def test_split_insights_date_range_keeps_windows_within_30_days() -> None:
+    from app.services.instagram_insights import split_insights_date_range
+
+    windows = split_insights_date_range(date(2026, 1, 1), date(2026, 3, 31))
+
+    assert windows == [
+        (date(2026, 1, 1), date(2026, 1, 30)),
+        (date(2026, 1, 31), date(2026, 3, 1)),
+        (date(2026, 3, 2), date(2026, 3, 31)),
+    ]
+    assert all((end - start).days + 1 <= 30 for start, end in windows)
+
+
+def test_split_insights_date_range_rejects_reversed_dates() -> None:
+    from app.services.instagram_insights import split_insights_date_range
+
+    with pytest.raises(ValueError, match="on or before"):
+        split_insights_date_range(date(2026, 2, 1), date(2026, 1, 1))
