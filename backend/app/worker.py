@@ -11,7 +11,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from app.api.routes.posts import publish_post_now
 from app.core.config import settings
 from app.db.models import InstagramInsightSnapshot, Notification, Post, PostVariant, PublishingJob, SocialAccount, User
-from app.services.instagram_insights import fetch_account_insights, insight_snapshot_rows
+from app.services.instagram_insights import fetch_account_insights_range, insight_snapshot_rows
 from app.db.session import SessionFactory
 
 logger = logging.getLogger(__name__)
@@ -169,11 +169,11 @@ async def sync_instagram_insights(ctx: dict[str, Any]) -> dict[str, int]:
                         InstagramInsightSnapshot.period == "day",
                     )
                 )
-                first_sync_date = today - timedelta(days=30)
+                first_sync_date = today - timedelta(days=29)
                 backfill_start = (latest_snapshot - timedelta(days=1)) if latest_snapshot else first_sync_date
                 since = max(backfill_start, today - timedelta(days=89))
-                metrics = await fetch_account_insights(
-                    account, since=since, until=today, period="day"
+                metrics = await fetch_account_insights_range(
+                    account, since=since, until=today, period="day", metric_type="time_series"
                 )
                 rows = insight_snapshot_rows(account_id, metrics)
                 if rows:
