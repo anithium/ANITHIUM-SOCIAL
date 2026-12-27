@@ -165,6 +165,7 @@ async def sync_instagram_insights(ctx: dict[str, Any]) -> dict[str, int]:
 
         for account in accounts:
             account_id = account.id
+            has_insights_scope = "instagram_manage_insights" in (account.scopes or [])
             account_succeeded = False
 
             # Profile counters are available independently of the Insights permission
@@ -197,7 +198,7 @@ async def sync_instagram_insights(ctx: dict[str, Any]) -> dict[str, int]:
                 await db.rollback()
                 logger.exception("Instagram profile snapshot failed for account %s", account_id)
 
-            if "instagram_manage_insights" in (account.scopes or []):
+            if has_insights_scope:
                 try:
                     # Re-load after a possible rollback so no expired ORM attributes are accessed.
                     refreshed = await db.scalar(
