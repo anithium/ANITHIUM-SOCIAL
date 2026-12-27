@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -37,65 +38,136 @@ async def worker_health_check(_: dict[str, Any]) -> dict[str, str]:
 
 
 async def process_scheduled_posts(ctx: dict[str, Any]) -> dict[str, int]:
-    """Claim and publish due jobs; PostgreSQL locks prevent two workers claiming one job."""
-    processed = 0
+    """Claim due jobs quickly, then publish with isolated sessions and bounded concurrency."""
+    now = datetime.now(timezone.utc)
     async with SessionFactory() as db:
         result = await db.execute(
-            select(PublishingJob, PostVariant, Post, User)
+            select(PublishingJob)
             .join(PostVariant, PostVariant.id == PublishingJob.post_variant_id)
             .join(Post, Post.id == PostVariant.post_id)
-            .join(User, User.id == Post.created_by)
             .where(
                 PublishingJob.status == "scheduled",
-                PublishingJob.scheduled_at <= datetime.now(timezone.utc),
+                PublishingJob.scheduled_at <= now,
                 Post.status == "scheduled",
             )
             .order_by(PublishingJob.scheduled_at.asc())
             .limit(10)
             .with_for_update(skip_locked=True, of=PublishingJob)
         )
-        due_jobs = result.all()
-        for job, variant, post, user in due_jobs:
+        due_jobs = result.scalars().all()
+        job_ids = [job.id for job in due_jobs]
+        for job in due_jobs:
             job.status = "processing"
             job.attempts += 1
-            job.started_at = datetime.now(timezone.utc)
+            job.started_at = now
         await db.commit()
 
-        for job, variant, post, user in due_jobs:
-            try:
-                publish_result = await publish_post_now(post.workspace_id, post.id, user, db)
-                job.provider_post_id = str(publish_result.get("provider_post_id", "")) or None
-                job.status = "published"
-                job.finished_at = datetime.now(timezone.utc)
-                job.last_error = None
-                db.add(Notification(user_id=post.created_by, workspace_id=post.workspace_id, post_id=post.id, event_type="published", title="Post published", message="Your Instagram post was published successfully."))
-                await db.commit()
-                processed += 1
-            except HTTPException as exc:
-                await db.rollback()
-                job_result = await db.execute(
-                    select(PublishingJob).where(PublishingJob.id == job.id)
+    if not job_ids:
+        return {"processed": 0, "claimed": 0}
+
+    # Keep this deliberately small: video processing can take minutes and Meta
+    # may rate-limit publishing. Each task owns its own AsyncSession.
+    semaphore = asyncio.Semaphore(2)
+
+    async def publish_claimed_job(job_id: Any) -> bool:
+        async with semaphore:
+            async with SessionFactory() as db:
+                result = await db.execute(
+                    select(PublishingJob, PostVariant, Post, User)
+                    .join(PostVariant, PostVariant.id == PublishingJob.post_variant_id)
+                    .join(Post, Post.id == PostVariant.post_id)
+                    .join(User, User.id == Post.created_by)
+                    .where(PublishingJob.id == job_id)
                 )
-                current_job = job_result.scalar_one_or_none()
-                if current_job is not None:
-                    current_job.status = "failed" if exc.status_code < 500 else "unknown"
-                    current_job.last_error = str(exc.detail)[:2000]
+                row = result.one_or_none()
+                if row is None:
+                    return False
+
+                job, variant, post, user = row
+                post_id = post.id
+                workspace_id = post.workspace_id
+                user_id = post.created_by
+
+                try:
+                    publish_result = await publish_post_now(
+                        workspace_id, post_id, user, db
+                    )
+                    current_job = await db.get(PublishingJob, job_id)
+                    if current_job is None:
+                        return False
+                    current_job.provider_post_id = (
+                        str(publish_result.get("provider_post_id", "")) or None
+                    )
+                    current_job.status = "published"
                     current_job.finished_at = datetime.now(timezone.utc)
-                    db.add(Notification(user_id=post.created_by, workspace_id=post.workspace_id, post_id=post.id, event_type=current_job.status, title="Publishing needs attention" if current_job.status == "unknown" else "Post publishing failed", message=str(exc.detail)[:500]))
+                    current_job.last_error = None
+                    db.add(
+                        Notification(
+                            user_id=user_id,
+                            workspace_id=workspace_id,
+                            post_id=post_id,
+                            event_type="published",
+                            title="Post published",
+                            message="Your Instagram post was published successfully.",
+                        )
+                    )
                     await db.commit()
-            except Exception:
-                await db.rollback()
-                job_result = await db.execute(
-                    select(PublishingJob).where(PublishingJob.id == job.id)
-                )
-                current_job = job_result.scalar_one_or_none()
-                if current_job is not None:
-                    current_job.status = "unknown"
-                    current_job.last_error = "Unexpected worker error; verify Instagram before retrying."
-                    current_job.finished_at = datetime.now(timezone.utc)
-                    db.add(Notification(user_id=post.created_by, workspace_id=post.workspace_id, post_id=post.id, event_type="unknown", title="Publishing needs attention", message="An unexpected worker error occurred. Check Instagram before retrying."))
-                    await db.commit()
-    return {"processed": processed, "claimed": len(due_jobs)}
+                    return True
+                except HTTPException as exc:
+                    await db.rollback()
+                    current_job = await db.get(PublishingJob, job_id)
+                    if current_job is not None:
+                        current_job.status = (
+                            "failed" if exc.status_code < 500 else "unknown"
+                        )
+                        current_job.last_error = str(exc.detail)[:2000]
+                        current_job.finished_at = datetime.now(timezone.utc)
+                        db.add(
+                            Notification(
+                                user_id=user_id,
+                                workspace_id=workspace_id,
+                                post_id=post_id,
+                                event_type=current_job.status,
+                                title=(
+                                    "Publishing needs attention"
+                                    if current_job.status == "unknown"
+                                    else "Post publishing failed"
+                                ),
+                                message=str(exc.detail)[:500],
+                            )
+                        )
+                        await db.commit()
+                    return False
+                except Exception:
+                    await db.rollback()
+                    logger.exception("Unexpected publishing worker error for job %s", job_id)
+                    current_job = await db.get(PublishingJob, job_id)
+                    if current_job is not None:
+                        current_job.status = "unknown"
+                        current_job.last_error = (
+                            "Unexpected worker error; verify Instagram before retrying."
+                        )
+                        current_job.finished_at = datetime.now(timezone.utc)
+                        db.add(
+                            Notification(
+                                user_id=user_id,
+                                workspace_id=workspace_id,
+                                post_id=post_id,
+                                event_type="unknown",
+                                title="Publishing needs attention",
+                                message=(
+                                    "An unexpected worker error occurred. "
+                                    "Check Instagram before retrying."
+                                ),
+                            )
+                        )
+                        await db.commit()
+                    return False
+
+    results = await asyncio.gather(
+        *(publish_claimed_job(job_id) for job_id in job_ids)
+    )
+    return {"processed": sum(results), "claimed": len(job_ids)}
 
 
 def stale_job_cutoff(now: datetime | None = None) -> datetime:
