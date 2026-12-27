@@ -159,12 +159,13 @@ async def sync_instagram_insights(ctx: dict[str, Any]) -> dict[str, int]:
         accounts = result.scalars().all()
 
         for account in accounts:
+            account_id = account.id  # Keep a plain value; rollback may expire ORM attributes.
             if "instagram_manage_insights" not in (account.scopes or []):
                 continue
             try:
                 latest_snapshot = await db.scalar(
                     select(func.max(InstagramInsightSnapshot.snapshot_date)).where(
-                        InstagramInsightSnapshot.account_id == account.id,
+                        InstagramInsightSnapshot.account_id == account_id,
                         InstagramInsightSnapshot.period == "day",
                     )
                 )
@@ -174,7 +175,7 @@ async def sync_instagram_insights(ctx: dict[str, Any]) -> dict[str, int]:
                 metrics = await fetch_account_insights(
                     account, since=since, until=today, period="day"
                 )
-                rows = insight_snapshot_rows(account.id, metrics)
+                rows = insight_snapshot_rows(account_id, metrics)
                 if rows:
                     statement = pg_insert(InstagramInsightSnapshot).values(rows)
                     statement = statement.on_conflict_do_update(
@@ -193,13 +194,13 @@ async def sync_instagram_insights(ctx: dict[str, Any]) -> dict[str, int]:
                 await db.rollback()
                 logger.warning(
                     "Instagram insight sync skipped for account %s (HTTP %s)",
-                    account.id,
+                    account_id,
                     exc.status_code,
                 )
                 accounts_failed += 1
             except Exception:
                 await db.rollback()
-                logger.exception("Instagram insight sync failed for account %s", account.id)
+                logger.exception("Instagram insight sync failed for account %s", account_id)
                 accounts_failed += 1
 
     return {
