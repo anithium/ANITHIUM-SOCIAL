@@ -152,3 +152,45 @@ def test_split_insights_date_range_rejects_reversed_dates() -> None:
 
     with pytest.raises(ValueError, match="on or before"):
         split_insights_date_range(date(2026, 2, 1), date(2026, 1, 1))
+
+
+def test_profile_snapshot_rows_capture_current_profile_counters() -> None:
+    from uuid import uuid4
+    from app.services.instagram_insights import profile_snapshot_rows
+
+    account_id = uuid4()
+    captured_at = datetime(2026, 12, 28, 4, 15, tzinfo=timezone.utc)
+    rows = profile_snapshot_rows(
+        account_id,
+        {"username": "anithium", "followers_count": 2, "media_count": 11},
+        captured_at,
+    )
+
+    assert {row["metric_name"]: row["value"] for row in rows} == {
+        "followers_count": 2,
+        "media_count": 11,
+    }
+    assert all(row["account_id"] == account_id for row in rows)
+    assert all(row["snapshot_date"] == date(2026, 12, 28) for row in rows)
+    assert all(row["period"] == "day" for row in rows)
+
+
+def test_profile_snapshot_rows_ignores_missing_or_invalid_counters() -> None:
+    from uuid import uuid4
+    from app.services.instagram_insights import profile_snapshot_rows
+
+    rows = profile_snapshot_rows(
+        uuid4(),
+        {"followers_count": -1, "media_count": "11"},
+        datetime(2026, 12, 28, tzinfo=timezone.utc),
+    )
+
+    assert rows == []
+
+
+def test_profile_snapshot_rows_requires_timezone_aware_capture_time() -> None:
+    from uuid import uuid4
+    from app.services.instagram_insights import profile_snapshot_rows
+
+    with pytest.raises(ValueError, match="timezone-aware"):
+        profile_snapshot_rows(uuid4(), {"followers_count": 2}, datetime(2026, 12, 28))
