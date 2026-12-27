@@ -120,3 +120,15 @@ def test_insight_snapshot_rows_deduplicates_metric_dates() -> None:
     ], datetime(2026, 12, 23, tzinfo=timezone.utc))
     assert len(rows) == 1
     assert rows[0]["value"] == 12
+
+
+def test_normalize_insights_metrics_supports_total_value_payload() -> None:
+    from app.services.instagram_insights import normalize_insights_metrics
+
+    metrics = normalize_insights_metrics([
+        {"name": "total_interactions", "period": "day", "total_value": {"value": 42}},
+    ])
+
+    assert metrics == [
+        {"name": "total_interactions", "title": None, "description": None, "period": "day", "values": [{"value": 42}]},
+    ]
