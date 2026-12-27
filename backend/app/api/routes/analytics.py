@@ -1,4 +1,5 @@
 import csv
+import json
 from datetime import date, datetime, time, timedelta, timezone
 from io import StringIO
 from uuid import UUID
@@ -344,6 +345,36 @@ async def export_analytics_csv(
         if isinstance(jobs, dict):
             for status, count in jobs.items():
                 write_row([account_name, status, count])
+
+    # Include persisted Instagram history so exports contain both workspace
+    # publishing activity and the account-level metrics shown in Analytics.
+    snapshot_filters = [SocialAccount.workspace_id == workspace_id]
+    if since:
+        snapshot_filters.append(InstagramInsightSnapshot.snapshot_date >= since)
+    if until:
+        snapshot_filters.append(InstagramInsightSnapshot.snapshot_date <= until)
+    snapshot_result = await db.execute(
+        select(InstagramInsightSnapshot, SocialAccount)
+        .join(SocialAccount, SocialAccount.id == InstagramInsightSnapshot.account_id)
+        .where(*snapshot_filters, SocialAccount.platform == "instagram")
+        .order_by(
+            SocialAccount.account_name.asc(),
+            InstagramInsightSnapshot.metric_name.asc(),
+            InstagramInsightSnapshot.snapshot_date.asc(),
+        )
+    )
+    write_row(["instagram_insights", "account", "metric", "period", "snapshot_date", "value", "captured_at"])
+    for snapshot, account in snapshot_result.all():
+        value = json.dumps(snapshot.value, ensure_ascii=False, separators=(",", ":"))
+        write_row([
+            "instagram_insights",
+            account.account_name,
+            snapshot.metric_name,
+            snapshot.period,
+            snapshot.snapshot_date.isoformat(),
+            value,
+            snapshot.captured_at.isoformat(),
+        ])
 
     output.seek(0)
     filename = f"anithium-analytics-{workspace_id}.csv"
