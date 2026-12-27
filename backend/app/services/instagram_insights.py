@@ -1,3 +1,4 @@
+import logging
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
@@ -7,6 +8,8 @@ from fastapi import HTTPException
 from app.core.config import settings
 from app.core.security import decrypt_secret
 from app.db.models import SocialAccount
+
+logger = logging.getLogger(__name__)
 
 
 def normalize_insights_metrics(raw_metrics: object) -> list[dict[str, Any]]:
@@ -118,6 +121,15 @@ async def fetch_account_insights(
     if response.is_error or isinstance(payload.get("error"), dict):
         error = payload.get("error")
         code = error.get("code") if isinstance(error, dict) else None
+        logger.warning(
+            "Meta Instagram insights request rejected (status=%s, type=%s, code=%s, subcode=%s, message=%s, fbtrace_id=%s)",
+            response.status_code,
+            error.get("type") if isinstance(error, dict) else None,
+            code,
+            error.get("error_subcode") if isinstance(error, dict) else None,
+            str(error.get("message", ""))[:500] if isinstance(error, dict) else None,
+            str(error.get("fbtrace_id", ""))[:100] if isinstance(error, dict) else None,
+        )
         if code == 190:
             raise HTTPException(status_code=409, detail="Instagram authorization expired. Reconnect the account.")
         if code == 200:
