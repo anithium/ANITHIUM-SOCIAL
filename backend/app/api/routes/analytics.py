@@ -205,12 +205,21 @@ async def instagram_account_insights(
     account = result.scalar_one_or_none()
     if account is None:
         raise HTTPException(status_code=404, detail="Instagram account not found in this workspace.")
-    metrics = await fetch_account_insights(
+    time_series_metrics = await fetch_account_insights(
         account,
         since=since,
         until=until,
         period=period,
+        metric_type="time_series",
     )
+    total_value_metrics = await fetch_account_insights(
+        account,
+        since=since,
+        until=until,
+        period=period,
+        metric_type="total_value",
+    )
+    metrics = [*time_series_metrics, *total_value_metrics]
 
     return {
         "account_id": str(account.id),
