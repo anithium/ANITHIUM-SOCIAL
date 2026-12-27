@@ -156,3 +156,48 @@ async def fetch_account_insights(
             raise HTTPException(status_code=429, detail="Instagram insights rate limit reached. Try again later.")
         raise HTTPException(status_code=502, detail="Meta could not provide Instagram insights. Verify account eligibility and requested metrics.")
     return normalize_insights_metrics(payload.get("data"))
+
+
+def split_insights_date_range(
+    since: date,
+    until: date,
+    *,
+    max_days: int = 30,
+) -> list[tuple[date, date]]:
+    """Split an inclusive date range into provider-safe windows."""
+    if max_days < 1:
+        raise ValueError("max_days must be at least 1")
+    if since > until:
+        raise ValueError("since must be on or before until")
+    windows: list[tuple[date, date]] = []
+    cursor = since
+    while cursor <= until:
+        window_end = min(cursor + timedelta(days=max_days - 1), until)
+        windows.append((cursor, window_end))
+        cursor = window_end + timedelta(days=1)
+    return windows
+
+
+async def fetch_account_insights_range(
+    account: SocialAccount,
+    *,
+    since: date | None = None,
+    until: date | None = None,
+    period: str = "day",
+    metric_type: str = "time_series",
+) -> list[dict[str, Any]]:
+    """Fetch an inclusive date range in chunks accepted by Meta's 30-day limit."""
+    if since is None or until is None:
+        return await fetch_account_insights(
+            account, since=since, until=until, period=period, metric_type=metric_type
+        )
+    metrics: list[dict[str, Any]] = []
+    for window_since, window_until in split_insights_date_range(since, until):
+        metrics.extend(await fetch_account_insights(
+            account,
+            since=window_since,
+            until=window_until,
+            period=period,
+            metric_type=metric_type,
+        ))
+    return metrics
