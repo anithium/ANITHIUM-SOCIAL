@@ -101,7 +101,10 @@ class Post(TimestampMixin, Base):
 
 class PostVariant(TimestampMixin, Base):
     __tablename__ = "post_variants"
-    __table_args__ = (UniqueConstraint("post_id", "social_account_id", name="uq_post_variant_target"),)
+    __table_args__ = (
+        UniqueConstraint("post_id", "social_account_id", name="uq_post_variant_target"),
+        Index("ix_post_variants_social_account_id", "social_account_id"),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
     post_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("posts.id", ondelete="CASCADE"), nullable=False, index=True)
@@ -116,6 +119,7 @@ class PublishingJob(TimestampMixin, Base):
     __table_args__ = (
         UniqueConstraint("idempotency_key", name="uq_publishing_job_idempotency"),
         Index("ix_publishing_jobs_status_schedule", "status", "scheduled_at"),
+        Index("ix_publishing_jobs_post_variant_id", "post_variant_id"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
