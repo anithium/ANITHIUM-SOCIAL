@@ -221,6 +221,14 @@ export default function AnalyticsPage() {
     return "—";
   };
 
+  const historicalMetricValue = (name: string): string => {
+    const metric = historical?.metrics.find((item) => item.name === name);
+    const latest = metric?.values?.[metric.values.length - 1]?.value;
+    if (typeof latest === "number") return latest.toLocaleString();
+    if (typeof latest === "string") return latest;
+    return "—";
+  };
+
   const maxJobs = useMemo(
     () => Math.max(1, ...(data ? jobStatuses.map((item) => data.publishing[item.key as keyof typeof data.publishing] as number) : [1])),
     [data],
@@ -328,7 +336,8 @@ export default function AnalyticsPage() {
                     <Metric label="Reach" value={insightMetricValue("reach")} note="Latest daily value from Meta" />
                     <Metric label="Profile views" value={insightMetricValue("profile_views")} note="Latest daily value from Meta" />
                     <Metric label="Total interactions" value={insightMetricValue("total_interactions")} note="Latest daily value from Meta" />
-                    <Metric label="Followers" value={insightMetricValue("follower_count")} note="Latest daily value from Meta" />
+                    <Metric label="Followers" value={historicalMetricValue("followers_count") !== "—" ? historicalMetricValue("followers_count") : insightMetricValue("follower_count")} note="Latest saved profile snapshot" />
+                    <Metric label="Media count" value={historicalMetricValue("media_count")} note="Latest saved profile snapshot" />
                   </div>
                   <p className="mt-3 text-right text-[11px] text-slate-400">Source: {insights.source} · Daily period · Values are not estimated.</p>
                 </>
