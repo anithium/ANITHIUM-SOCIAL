@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import get_current_user, require_workspace_member
 from app.core.config import settings
 from app.db.models import InstagramInsightSnapshot, Post, PostVariant, PublishingJob, SocialAccount, User
-from app.services.instagram_insights import fetch_account_insights
+from app.services.instagram_insights import fetch_account_insights_range
 from app.db.session import get_db
 
 router = APIRouter(
@@ -205,14 +205,14 @@ async def instagram_account_insights(
     account = result.scalar_one_or_none()
     if account is None:
         raise HTTPException(status_code=404, detail="Instagram account not found in this workspace.")
-    time_series_metrics = await fetch_account_insights(
+    time_series_metrics = await fetch_account_insights_range(
         account,
         since=since,
         until=until,
         period=period,
         metric_type="time_series",
     )
-    total_value_metrics = await fetch_account_insights(
+    total_value_metrics = await fetch_account_insights_range(
         account,
         since=since,
         until=until,
