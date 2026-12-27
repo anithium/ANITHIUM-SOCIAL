@@ -20,12 +20,19 @@ def normalize_insights_metrics(raw_metrics: object) -> list[dict[str, Any]]:
         if not isinstance(item, dict):
             continue
         values = item.get("values")
+        total_value = item.get("total_value")
+        if isinstance(values, list):
+            normalized_values = values
+        elif isinstance(total_value, dict) and "value" in total_value:
+            normalized_values = [{"value": total_value["value"]}]
+        else:
+            normalized_values = []
         metrics.append({
             "name": item.get("name"),
             "title": item.get("title"),
             "description": item.get("description"),
             "period": item.get("period", "lifetime"),
-            "values": values if isinstance(values, list) else [],
+            "values": normalized_values,
         })
     return metrics
 
@@ -80,6 +87,7 @@ async def fetch_account_insights(
     since: date | None = None,
     until: date | None = None,
     period: str = "day",
+    metric_type: str = "time_series",
 ) -> list[dict[str, Any]]:
     """Fetch eligible professional-account insights without exposing provider errors or tokens."""
     if account.status != "active" or not account.access_token_encrypted:
@@ -91,9 +99,19 @@ async def fetch_account_insights(
     except (ValueError, RuntimeError):
         raise HTTPException(status_code=503, detail="The Instagram credential cannot be read. Reconnect the account.") from None
 
+    if metric_type == "time_series":
+        # Only request metrics Meta exposes as date-indexed values.
+        metric_names = "reach,follower_count"
+    elif metric_type == "total_value":
+        # These account metrics require total_value; they are not daily time-series.
+        metric_names = "profile_views,total_interactions"
+    else:
+        raise ValueError("metric_type must be 'time_series' or 'total_value'")
+
     params: dict[str, str] = {
-        "metric": "reach,profile_views,total_interactions,follower_count",
+        "metric": metric_names,
         "period": period,
+        "metric_type": metric_type,
         "access_token": access_token,
     }
     if since:
