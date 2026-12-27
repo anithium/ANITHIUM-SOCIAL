@@ -23,6 +23,12 @@ function TrendCard({ metric }: { metric: InsightMetric }) {
     .map((item) => typeof item.value === "number" ? item.value : Number(item.value))
     .filter((value) => Number.isFinite(value));
   const maximum = Math.max(1, ...points);
+  const latestValue = points.length > 0 ? points[points.length - 1] : null;
+  const previousValue = points.length > 1 ? points[points.length - 2] : null;
+  const change = latestValue !== null && previousValue !== null ? latestValue - previousValue : null;
+  const changePercent = change !== null && previousValue !== null && previousValue !== 0
+    ? (change / Math.abs(previousValue)) * 100
+    : null;
   const coordinates = points.map((value, index) => {
     const x = points.length < 2 ? 160 : (index / (points.length - 1)) * 320;
     const y = 82 - (value / maximum) * 70;
@@ -33,7 +39,18 @@ function TrendCard({ metric }: { metric: InsightMetric }) {
     <article className="rounded-xl border border-slate-200 p-4">
       <div className="flex items-center justify-between gap-2">
         <p className="text-sm font-semibold capitalize text-slate-800">{(metric.title || metric.name).replaceAll("_", " ")}</p>
-        <span className="text-xs text-slate-400">{points.length} data points</span>
+        <div className="text-right">
+          <p className="text-xs text-slate-500">{points.length} data points</p>
+          {change !== null ? (
+            <p className="mt-1 text-xs font-medium text-slate-600">
+              {change > 0 ? "+" : ""}{change.toLocaleString()}
+              {changePercent !== null ? ` (${changePercent > 0 ? "+" : ""}${changePercent.toFixed(1)}%)` : ""}
+              <span className="font-normal text-slate-400"> vs previous</span>
+            </p>
+          ) : points.length === 1 ? (
+            <p className="mt-1 text-xs text-slate-400">Baseline captured</p>
+          ) : null}
+        </div>
       </div>
       {points.length === 0 ? (
         <p className="mt-6 text-xs text-slate-400">No historical values collected yet.</p>
