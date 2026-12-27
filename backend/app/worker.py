@@ -11,7 +11,12 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from app.api.routes.posts import publish_post_now
 from app.core.config import settings
 from app.db.models import InstagramInsightSnapshot, Notification, Post, PostVariant, PublishingJob, SocialAccount, User
-from app.services.instagram_insights import fetch_account_insights_range, insight_snapshot_rows
+from app.services.instagram_insights import (
+    fetch_account_insights_range,
+    fetch_account_profile,
+    insight_snapshot_rows,
+    profile_snapshot_rows,
+)
 from app.db.session import SessionFactory
 
 logger = logging.getLogger(__name__)
@@ -140,7 +145,7 @@ async def recover_stale_publishing_jobs(ctx: dict[str, Any]) -> dict[str, int]:
 
 
 async def sync_instagram_insights(ctx: dict[str, Any]) -> dict[str, int]:
-    """Collect recent daily Instagram insights and upsert them idempotently."""
+    """Collect daily profile counters and eligible Instagram insight snapshots."""
     today = datetime.now(timezone.utc).date()
     accounts_processed = 0
     snapshots_saved = 0
@@ -159,25 +164,16 @@ async def sync_instagram_insights(ctx: dict[str, Any]) -> dict[str, int]:
         accounts = result.scalars().all()
 
         for account in accounts:
-            account_id = account.id  # Keep a plain value; rollback may expire ORM attributes.
-            if "instagram_manage_insights" not in (account.scopes or []):
-                continue
+            account_id = account.id
+            account_succeeded = False
+
+            # Profile counters are available independently of the Insights permission
+            # and remain useful for small accounts that cannot receive follower insights.
             try:
-                latest_snapshot = await db.scalar(
-                    select(func.max(InstagramInsightSnapshot.snapshot_date)).where(
-                        InstagramInsightSnapshot.account_id == account_id,
-                        InstagramInsightSnapshot.period == "day",
-                    )
-                )
-                first_sync_date = today - timedelta(days=29)
-                backfill_start = (latest_snapshot - timedelta(days=1)) if latest_snapshot else first_sync_date
-                since = max(backfill_start, today - timedelta(days=89))
-                metrics = await fetch_account_insights_range(
-                    account, since=since, until=today, period="day", metric_type="time_series"
-                )
-                rows = insight_snapshot_rows(account_id, metrics)
-                if rows:
-                    statement = pg_insert(InstagramInsightSnapshot).values(rows)
+                profile = await fetch_account_profile(account)
+                profile_rows = profile_snapshot_rows(account_id, profile)
+                if profile_rows:
+                    statement = pg_insert(InstagramInsightSnapshot).values(profile_rows)
                     statement = statement.on_conflict_do_update(
                         constraint="uq_instagram_insight_snapshot",
                         set_={
@@ -187,20 +183,71 @@ async def sync_instagram_insights(ctx: dict[str, Any]) -> dict[str, int]:
                         },
                     )
                     await db.execute(statement)
-                    snapshots_saved += len(rows)
+                    snapshots_saved += len(profile_rows)
                 await db.commit()
-                accounts_processed += 1
+                account_succeeded = True
             except HTTPException as exc:
                 await db.rollback()
                 logger.warning(
-                    "Instagram insight sync skipped for account %s (HTTP %s)",
+                    "Instagram profile snapshot skipped for account %s (HTTP %s)",
                     account_id,
                     exc.status_code,
                 )
-                accounts_failed += 1
             except Exception:
                 await db.rollback()
-                logger.exception("Instagram insight sync failed for account %s", account_id)
+                logger.exception("Instagram profile snapshot failed for account %s", account_id)
+
+            if "instagram_manage_insights" in (account.scopes or []):
+                try:
+                    # Re-load after a possible rollback so no expired ORM attributes are accessed.
+                    refreshed = await db.scalar(
+                        select(SocialAccount).where(SocialAccount.id == account_id)
+                    )
+                    if refreshed is None or refreshed.status != "active":
+                        raise HTTPException(status_code=409, detail="Instagram account is no longer active.")
+
+                    latest_insight_date = await db.scalar(
+                        select(func.max(InstagramInsightSnapshot.snapshot_date)).where(
+                            InstagramInsightSnapshot.account_id == account_id,
+                            InstagramInsightSnapshot.metric_name == "reach",
+                            InstagramInsightSnapshot.period == "day",
+                        )
+                    )
+                    first_sync_date = today - timedelta(days=29)
+                    backfill_start = (latest_insight_date - timedelta(days=1)) if latest_insight_date else first_sync_date
+                    since = max(backfill_start, today - timedelta(days=89))
+                    metrics = await fetch_account_insights_range(
+                        refreshed, since=since, until=today, period="day", metric_type="time_series"
+                    )
+                    insight_rows = insight_snapshot_rows(account_id, metrics)
+                    if insight_rows:
+                        statement = pg_insert(InstagramInsightSnapshot).values(insight_rows)
+                        statement = statement.on_conflict_do_update(
+                            constraint="uq_instagram_insight_snapshot",
+                            set_={
+                                "value": statement.excluded.value,
+                                "captured_at": statement.excluded.captured_at,
+                                "updated_at": statement.excluded.updated_at,
+                            },
+                        )
+                        await db.execute(statement)
+                        snapshots_saved += len(insight_rows)
+                    await db.commit()
+                    account_succeeded = True
+                except HTTPException as exc:
+                    await db.rollback()
+                    logger.warning(
+                        "Instagram insight sync skipped for account %s (HTTP %s)",
+                        account_id,
+                        exc.status_code,
+                    )
+                except Exception:
+                    await db.rollback()
+                    logger.exception("Instagram insight sync failed for account %s", account_id)
+
+            if account_succeeded:
+                accounts_processed += 1
+            else:
                 accounts_failed += 1
 
     return {
@@ -208,7 +255,6 @@ async def sync_instagram_insights(ctx: dict[str, Any]) -> dict[str, int]:
         "snapshots_saved": snapshots_saved,
         "accounts_failed": accounts_failed,
     }
-
 
 class WorkerSettings:
     functions = [worker_health_check, process_scheduled_posts, sync_instagram_insights]
