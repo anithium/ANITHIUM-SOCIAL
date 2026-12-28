@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 import hashlib
 from urllib.parse import urlencode
 from uuid import UUID
@@ -230,6 +230,7 @@ async def instagram_callback(
                 access_token_encrypted=encrypted_token,
                 token_expires_at=expires_at,
                 token_data_access_expires_at=data_access_expires_at,
+                last_token_checked_at=datetime.now(timezone.utc),
                 scopes=granted_permissions,
                 status="active",
             )
