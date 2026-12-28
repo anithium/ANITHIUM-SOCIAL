@@ -100,6 +100,7 @@ async def connect_instagram(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, str]:
+    await require_workspace_role(workspace_id, user, db, {"owner"})
     if not settings.meta_app_id or not settings.meta_app_secret or not settings.meta_login_config_id:
         raise HTTPException(
             status_code=503,
@@ -107,7 +108,6 @@ async def connect_instagram(
         )
     if not settings.app_encryption_key:
         raise HTTPException(status_code=503, detail="Secure token encryption is not configured.")
-    await require_workspace_role(workspace_id, user, db, {"owner"})
 
     state = _state_serializer().dumps(
         {"user_id": str(user.id), "workspace_id": str(workspace_id)}
