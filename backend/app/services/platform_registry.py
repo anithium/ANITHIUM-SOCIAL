@@ -9,7 +9,7 @@ from dataclasses import asdict, dataclass
 from typing import Literal
 
 
-PlatformStatus = Literal["available", "planned"]
+PlatformStatus = Literal["available", "setup", "planned"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -48,14 +48,14 @@ PLATFORMS: tuple[PlatformDefinition, ...] = (
     PlatformDefinition(
         key="facebook",
         name="Facebook",
-        status="planned",
+        status="setup",
         auth_provider="meta",
         account_targets=("page",),
         publishing_formats=("text", "image", "video", "reel", "link"),
         supports_scheduling=True,
         supports_analytics=True,
         supports_media=True,
-        notes="Planned Facebook Pages integration; personal-profile publishing is not included.",
+        notes="Facebook Page connection and text/image/video publishing are implemented. Analytics and full product verification remain in progress; personal-profile publishing is not included.",
     ),
     PlatformDefinition(
         key="linkedin",
