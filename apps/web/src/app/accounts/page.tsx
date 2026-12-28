@@ -43,6 +43,16 @@ export default function AccountsPage() {
   const [notice, setNotice] = useState("");
 
   useEffect(() => {
+    const connected = new URLSearchParams(window.location.search).get("connected");
+    if (connected === "facebook" || connected === "instagram") {
+      setNotice(connected === "facebook"
+        ? "Facebook authorization completed. Your eligible Pages are being loaded."
+        : "Instagram authorization completed. Your account is being loaded.");
+      window.history.replaceState({}, "", window.location.pathname);
+    }
+  }, []);
+
+  useEffect(() => {
     let active = true;
     apiRequest<PlatformDefinition[]>("/platforms")
       .then((items) => { if (active) setPlatforms(items); })
