@@ -105,6 +105,14 @@ def track_worker_job(job_name: str):
             key = f"anithium-social:worker:job:{job_name}"
             started = datetime.now(timezone.utc)
             try:
+                # A new run must not display timestamps or results from the
+                # previous execution while this one is still in progress.
+                await redis.hdel(
+                    key,
+                    "last_finished_at",
+                    "last_duration_ms",
+                    "last_result",
+                )
                 await redis.hset(
                     key,
                     mapping={
