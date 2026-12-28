@@ -204,7 +204,7 @@ export default function AnalyticsPage() {
       .catch((err: unknown) => {
         if (active) {
           setInsights(null);
-          setInsightsError(err instanceof Error ? err.message : "Unable to load ${selectedPlatform} insights.");
+          setInsightsError(err instanceof Error ? err.message : `Unable to load ${selectedPlatform} insights.`);
         }
       })
       .finally(() => { if (active) setInsightsLoading(false); });
