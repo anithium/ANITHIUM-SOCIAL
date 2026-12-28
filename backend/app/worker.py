@@ -3,6 +3,7 @@ import logging
 import json
 from functools import wraps
 from datetime import datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
 from typing import Any
 
 from arq import cron
@@ -25,11 +26,41 @@ from app.services.instagram_token_health import inspect_instagram_token, refresh
 
 logger = logging.getLogger(__name__)
 
-def publishing_retry_delay_seconds(attempts: int) -> int:
-    """Return bounded exponential backoff for a definite provider rejection."""
+def publishing_retry_delay_seconds(
+    attempts: int,
+    retry_after: str | None = None,
+    *,
+    now: datetime | None = None,
+) -> int:
+    """Return backoff that never retries before a valid provider Retry-After."""
     if attempts < 1:
         raise ValueError("attempts must be at least 1")
-    return min(60 * (2 ** (attempts - 1)), 900)
+
+    backoff = min(60 * (2 ** (attempts - 1)), 900)
+    if not retry_after:
+        return backoff
+
+    provider_delay: float | None = None
+    try:
+        provider_delay = max(0.0, float(retry_after))
+    except ValueError:
+        try:
+            retry_at = parsedate_to_datetime(retry_after)
+            if retry_at.tzinfo is None:
+                retry_at = retry_at.replace(tzinfo=timezone.utc)
+            reference_time = now or datetime.now(timezone.utc)
+            if reference_time.tzinfo is None:
+                reference_time = reference_time.replace(tzinfo=timezone.utc)
+            provider_delay = max(
+                0.0,
+                (retry_at - reference_time.astimezone(timezone.utc)).total_seconds(),
+            )
+        except (TypeError, ValueError, OverflowError):
+            provider_delay = None
+
+    if provider_delay is None:
+        return backoff
+    return max(backoff, int(provider_delay + 0.999))
 
 def append_publishing_attempt_event(
     job: PublishingJob,
@@ -299,7 +330,10 @@ async def process_scheduled_posts(ctx: dict[str, Any]) -> dict[str, int]:
                         )
                         now = datetime.now(timezone.utc)
                         if retry_scheduled:
-                            retry_delay = publishing_retry_delay_seconds(current_job.attempts)
+                            retry_delay = publishing_retry_delay_seconds(
+                                current_job.attempts,
+                                (exc.headers or {}).get("Retry-After"),
+                            )
                             current_job.status = "scheduled"
                             current_job.scheduled_at = now + timedelta(seconds=retry_delay)
                             current_job.started_at = None
