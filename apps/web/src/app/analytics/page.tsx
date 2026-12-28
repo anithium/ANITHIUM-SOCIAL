@@ -127,6 +127,7 @@ export default function AnalyticsPage() {
   const [historical, setHistorical] = useState<HistoricalInsights | null>(null);
   const [historicalLoadedFor, setHistoricalLoadedFor] = useState("");
   const [historicalError, setHistoricalError] = useState("");
+  const [refreshKey, setRefreshKey] = useState(0);
 
   useEffect(() => {
     let active = true;
@@ -157,7 +158,7 @@ export default function AnalyticsPage() {
       })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [workspaceId, since, until]);
+  }, [workspaceId, since, until, refreshKey]);
 
   useEffect(() => {
     if (!workspaceId) return;
@@ -205,7 +206,7 @@ export default function AnalyticsPage() {
       })
       .finally(() => { if (active) setInsightsLoading(false); });
     return () => { active = false; };
-  }, [workspaceId, selectedAccountId, since, until]);
+  }, [workspaceId, selectedAccountId, since, until, refreshKey]);
 
   useEffect(() => {
     if (!workspaceId || !selectedAccountId) return;
@@ -264,6 +265,10 @@ export default function AnalyticsPage() {
             <p className="mt-5 text-xs font-bold uppercase tracking-[.18em] text-violet-600">Performance</p>
             <h1 className="mt-2 text-3xl font-semibold tracking-tight">Analytics</h1>
             <p className="mt-2 text-sm text-slate-500">Publishing performance from your workspace activity.</p>
+          </div>
+          <div className="flex flex-wrap items-center gap-3">
+            <button type="button" onClick={() => { setLoading(true); setInsightsLoading(Boolean(selectedAccountId)); setHistoricalLoadedFor(""); setRefreshKey((value) => value + 1); }} disabled={loading || insightsLoading} className="h-11 rounded-xl border border-slate-200 bg-white px-4 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">{loading || insightsLoading ? "Refreshing…" : "Refresh data"}</button>
+            <Link href="/published" className="text-xs font-semibold text-violet-600 hover:text-violet-800">Publishing history →</Link>
           </div>
           <label className="grid min-w-52 gap-2 text-xs font-semibold text-slate-600">Workspace
             <select value={workspaceId} onChange={(event) => { setData(null); setError(""); setLoading(true); setInsights(null); setHistorical(null); setHistoricalError(""); setHistoricalLoadedFor(""); setInsightsLoading(true); setWorkspaceId(event.target.value); }} className="h-11 rounded-xl border border-slate-200 bg-white px-3 text-sm font-normal">
