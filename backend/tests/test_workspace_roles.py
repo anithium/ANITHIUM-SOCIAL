@@ -115,3 +115,28 @@ def test_workspace_membership_lookup_is_scoped_to_workspace_and_user() -> None:
     assert "workspace_members.user_id" in sql
     assert workspace_id in compiled.params.values()
     assert user_id in compiled.params.values()
+
+
+
+def test_viewer_cannot_start_instagram_oauth_for_workspace() -> None:
+    import asyncio
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock, Mock
+    from uuid import uuid4
+
+    from fastapi import HTTPException
+    from app.api.routes.instagram import connect_instagram
+
+    workspace_id = uuid4()
+    user = SimpleNamespace(id=uuid4())
+    result = Mock()
+    result.scalar_one_or_none.return_value = SimpleNamespace(role="viewer")
+    db = Mock()
+    db.execute = AsyncMock(return_value=result)
+
+    try:
+        asyncio.run(connect_instagram(workspace_id, user, db))
+    except HTTPException as exc:
+        assert exc.status_code == 403
+    else:
+        raise AssertionError("Only workspace owners may initiate Instagram OAuth")
