@@ -1,5 +1,6 @@
 import asyncio
 import logging
+from functools import wraps
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -22,6 +23,43 @@ from app.db.session import SessionFactory
 from app.services.instagram_token_health import inspect_instagram_token, refresh_expiring_system_user_token, token_requires_reauthorization
 
 logger = logging.getLogger(__name__)
+
+# ARQ jobs time out after 600 seconds. Keep the Redis lease slightly longer so
+# a second worker cannot start the same sync while the first is still running.
+WORKER_SYNC_LOCK_TIMEOUT_SECONDS = 660
+
+
+def redis_singleton_job(lock_name: str):
+    """Prevent the same maintenance job from running concurrently across workers."""
+    def decorator(func):
+        @wraps(func)
+        async def wrapped(ctx: dict[str, Any]):
+            redis = ctx.get("redis")
+            if redis is None:
+                raise RuntimeError("ARQ Redis connection is missing from worker context")
+
+            lock = redis.lock(
+                f"anithium-social:worker-lock:{lock_name}",
+                timeout=WORKER_SYNC_LOCK_TIMEOUT_SECONDS,
+                blocking=False,
+            )
+            acquired = await lock.acquire()
+            if not acquired:
+                logger.info("Skipping %s because another worker holds its lock", lock_name)
+                return {"skipped": 1}
+
+            try:
+                return await func(ctx)
+            finally:
+                try:
+                    await lock.release()
+                except Exception:
+                    # redis-py checks the lock token before release. If the lease
+                    # expired, do not interfere with a newer lock owner.
+                    logger.warning("Could not release worker lock %s", lock_name, exc_info=True)
+
+        return wrapped
+    return decorator
 
 
 async def startup(_: dict[str, Any]) -> None:
@@ -266,6 +304,7 @@ async def _mark_instagram_account_reauthorization_required(
         await db.commit()
 
 
+@redis_singleton_job("instagram-token-health")
 async def sync_instagram_token_health(ctx: dict[str, Any]) -> dict[str, int]:
     """Inspect active Instagram credentials without holding DB connections during provider I/O."""
     checked = 0
@@ -350,6 +389,7 @@ async def sync_instagram_token_health(ctx: dict[str, Any]) -> dict[str, int]:
     return {"checked": checked, "reconnect_required": reconnect_required, "failed": failed}
 
 
+@redis_singleton_job("instagram-insights")
 async def sync_instagram_insights(ctx: dict[str, Any]) -> dict[str, int]:
     """Collect Instagram snapshots without holding DB connections during provider I/O."""
     today = datetime.now(timezone.utc).date()
