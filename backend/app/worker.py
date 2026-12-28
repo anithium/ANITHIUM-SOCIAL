@@ -551,7 +551,11 @@ async def _mark_instagram_account_reauthorization_required(
     """Persist reconnect state and fail queued posts without holding a DB session during HTTP calls."""
     now = datetime.now(timezone.utc)
     async with SessionFactory() as db:
-        account = await db.get(SocialAccount, account_id)
+        account = await db.scalar(
+            select(SocialAccount)
+            .where(SocialAccount.id == account_id)
+            .with_for_update()
+        )
         if (
             account is None
             or account.status != "active"
@@ -647,7 +651,11 @@ async def sync_instagram_token_health(ctx: dict[str, Any]) -> dict[str, int]:
                 reconnect_required += int(marked)
             else:
                 async with SessionFactory() as save_db:
-                    current = await save_db.get(SocialAccount, account_id)
+                    current = await save_db.scalar(
+                        select(SocialAccount)
+                        .where(SocialAccount.id == account_id)
+                        .with_for_update()
+                    )
                     if (
                         current is not None
                         and current.status == "active"
