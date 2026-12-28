@@ -238,10 +238,28 @@ export default function Home() {
             ].map(([label, value]) => <div key={label} className="rounded-xl border border-slate-100 bg-slate-50/70 p-4"><p className="text-xs text-[var(--muted)]">{label}</p><p className="mt-2 text-2xl font-semibold">{value}</p></div>)}
           </div>
           <div className="mt-4 flex flex-wrap items-center gap-3 text-xs">
-            <span className={`rounded-full px-3 py-1.5 font-semibold ${queueHealth.needs_attention > 0 || queueHealth.overdue_scheduled > 0 || queueHealth.stale_processing > 0 ? "bg-amber-50 text-amber-700" : "bg-emerald-50 text-emerald-700"}`}>
-              {queueHealth.needs_attention + queueHealth.overdue_scheduled + queueHealth.stale_processing > 0 ? "Attention recommended" : "Queue looks healthy"}
-            </span>
-            <span className="text-[var(--muted)]">{queueHealth.needs_attention} failed/unknown jobs · stale threshold {queueHealth.stale_after_minutes} min</span>
+            {(() => {
+              const workerNeedsAttention = queueHealth.worker.status !== "healthy"
+                || Object.values(queueHealth.worker.jobs).some((state) =>
+                  state.last_status === "failed"
+                  || (state.last_status === "running" && state.is_stale === "true"),
+                );
+              const needsAttention = queueHealth.needs_attention > 0
+                || queueHealth.overdue_scheduled > 0
+                || queueHealth.stale_processing > 0
+                || workerNeedsAttention;
+              return (
+                <>
+                  <span className={`rounded-full px-3 py-1.5 font-semibold ${needsAttention ? "bg-amber-50 text-amber-700" : "bg-emerald-50 text-emerald-700"}`}>
+                    {needsAttention ? "Attention recommended" : "Queue looks healthy"}
+                  </span>
+                  <span className="text-[var(--muted)]">
+                    {queueHealth.needs_attention} failed/unknown publishing jobs · stale threshold {queueHealth.stale_after_minutes} min
+                    {workerNeedsAttention ? " · worker issue detected" : ""}
+                  </span>
+                </>
+              );
+            })()}
           </div>
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-100 bg-slate-50/70 px-4 py-3">
             <div>
