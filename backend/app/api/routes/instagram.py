@@ -71,6 +71,7 @@ async def _fetch_token_metadata(
     data_access_expires_at = data.get("data_access_expires_at")
     return {
         "scopes": scopes,
+        "token_type": data.get("type") if isinstance(data.get("type"), str) else None,
         "expires_at": datetime.fromtimestamp(expires_at, timezone.utc)
         if isinstance(expires_at, (int, float)) and expires_at > 0 else None,
         "data_access_expires_at": datetime.fromtimestamp(data_access_expires_at, timezone.utc)
@@ -230,6 +231,7 @@ async def instagram_callback(
                 access_token_encrypted=encrypted_token,
                 token_expires_at=expires_at,
                 token_data_access_expires_at=data_access_expires_at,
+                token_type=token_metadata["token_type"],
                 last_token_checked_at=datetime.now(timezone.utc),
                 scopes=granted_permissions,
                 status="active",
@@ -240,6 +242,7 @@ async def instagram_callback(
             account.access_token_encrypted = encrypted_token
             account.token_expires_at = expires_at
             account.token_data_access_expires_at = data_access_expires_at
+            account.token_type = token_metadata["token_type"]
             account.last_token_checked_at = datetime.now(timezone.utc)
             account.scopes = granted_permissions
             account.status = "active"
