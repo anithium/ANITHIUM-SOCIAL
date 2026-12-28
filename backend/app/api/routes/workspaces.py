@@ -76,7 +76,9 @@ async def add_workspace_member(
     membership = await get_membership(workspace_id, user.id, db)
     if membership.role != "owner":
         raise HTTPException(status_code=403, detail="Only workspace owners can manage members")
-    target_result = await db.execute(select(User).where(User.email == payload.email.lower()))
+    # Serialize membership writes for this workspace; the unique constraint remains the final guard.
+    await db.execute(select(Workspace.id).where(Workspace.id == workspace_id).with_for_update())
+    target_result = await db.execute(select(User).where(User.email == payload.email.strip().lower()))
     target = target_result.scalar_one_or_none()
     if target is None:
         raise HTTPException(status_code=404, detail="This user must create an Anithium Social account before being added")
@@ -159,7 +161,7 @@ async def remove_workspace_member(
         raise HTTPException(status_code=403, detail="Only workspace owners can manage members")
     result = await db.execute(select(WorkspaceMember).where(
         WorkspaceMember.id == member_id, WorkspaceMember.workspace_id == workspace_id
-    ))
+    ).with_for_update())
     target = result.scalar_one_or_none()
     if target is None:
         raise HTTPException(status_code=404, detail="Workspace member not found")
@@ -336,6 +338,10 @@ async def accept_workspace_invitation(
     if user.email.strip().lower() != invitation.email:
         raise HTTPException(status_code=403, detail="Sign in with the email address this invitation was sent to")
 
+    # Use the same workspace-first membership serialization as direct member additions.
+    await db.execute(
+        select(Workspace.id).where(Workspace.id == invitation.workspace_id).with_for_update()
+    )
     existing = await db.execute(
         select(WorkspaceMember.id).where(
             WorkspaceMember.workspace_id == invitation.workspace_id,
