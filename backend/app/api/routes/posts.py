@@ -92,19 +92,18 @@ async def get_workspace_post(
     workspace_id: UUID,
     post_id: UUID,
     db: AsyncSession,
+    *,
+    for_update: bool = False,
 ) -> Post:
-    # Serialize every state-changing post operation (approval, edits,
-    # scheduling, cancellation and publishing) on the post row. Without this
-    # lock, an approval/content mutation can race a publish request that has
-    # already checked the approval policy but has not claimed the post yet.
-    result = await db.execute(
-        select(Post)
-        .where(
-            Post.id == post_id,
-            Post.workspace_id == workspace_id,
-        )
-        .with_for_update()
+    statement = select(Post).where(
+        Post.id == post_id,
+        Post.workspace_id == workspace_id,
     )
+    if for_update:
+        # Serialize state transitions without making read-only GET requests
+        # acquire row locks that can delay edits, approvals, or publishing.
+        statement = statement.with_for_update()
+    result = await db.execute(statement)
     post = result.scalar_one_or_none()
     if post is None:
         raise HTTPException(status_code=404, detail="Post not found")
