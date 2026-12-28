@@ -2,7 +2,7 @@ from datetime import datetime, timezone
 
 import pytest
 
-from app.services.instagram_token_health import normalize_debug_token, token_requires_reauthorization
+from app.services.instagram_token_health import normalize_debug_token, system_user_token_refresh_due, token_requires_reauthorization
 
 
 def test_normalize_debug_token_extracts_expiry_and_scopes() -> None:
@@ -57,3 +57,21 @@ def test_token_remains_valid_when_expiry_is_in_future() -> None:
 def test_token_requires_aware_datetime() -> None:
     with pytest.raises(ValueError, match="timezone-aware"):
         token_requires_reauthorization({"is_valid": True}, datetime(2026, 12, 28))
+
+
+def test_refresh_due_only_for_expiring_system_user_tokens() -> None:
+    now = datetime(2026, 12, 28, tzinfo=timezone.utc)
+    soon = datetime(2027, 1, 2, tzinfo=timezone.utc)
+    later = datetime(2027, 1, 10, tzinfo=timezone.utc)
+
+    assert system_user_token_refresh_due("SYSTEM_USER", soon, now)
+    assert not system_user_token_refresh_due("USER", soon, now)
+    assert not system_user_token_refresh_due("SYSTEM_USER", later, now)
+    assert not system_user_token_refresh_due("SYSTEM_USER", None, now)
+
+
+def test_refresh_due_rejects_naive_expiry() -> None:
+    with pytest.raises(ValueError, match="timezone-aware"):
+        system_user_token_refresh_due(
+            "SYSTEM_USER", datetime(2027, 1, 2), datetime(2026, 12, 28, tzinfo=timezone.utc)
+        )
