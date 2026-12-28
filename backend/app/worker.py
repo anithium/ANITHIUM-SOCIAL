@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import json
 from functools import wraps
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -147,7 +148,7 @@ def track_worker_job(job_name: str):
                         "last_status": "succeeded",
                         "last_finished_at": finished.isoformat(),
                         "last_duration_ms": str(max(0, int((finished - started).total_seconds() * 1000))),
-                        "last_result": __import__("json").dumps(safe_result, separators=(",", ":")),
+                        "last_result": json.dumps(safe_result, separators=(",", ":")),
                         "last_error": "",
                     },
                 )
