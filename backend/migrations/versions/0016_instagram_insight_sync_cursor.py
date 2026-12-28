@@ -4,7 +4,7 @@ from alembic import op
 import sqlalchemy as sa
 
 
-revision = "0016_instagram_insight_sync_cursor"
+revision = "0016_ig_insight_sync_cursor"
 down_revision = "0015_notification_unread_index"
 branch_labels = None
 depends_on = None
