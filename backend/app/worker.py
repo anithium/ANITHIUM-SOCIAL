@@ -90,6 +90,73 @@ def redis_singleton_job(lock_name: str):
 WORKER_HEARTBEAT_KEY = "anithium-social:worker:heartbeat"
 WORKER_HEARTBEAT_INTERVAL_SECONDS = 15
 WORKER_HEARTBEAT_TTL_SECONDS = 45
+WORKER_JOB_STATE_TTL_SECONDS = 7 * 24 * 60 * 60
+
+
+def track_worker_job(job_name: str):
+    """Record bounded execution metadata for an ARQ job in Redis."""
+    def decorator(func):
+        @wraps(func)
+        async def wrapped(ctx: dict[str, Any]):
+            redis = ctx.get("redis")
+            if redis is None:
+                raise RuntimeError("ARQ Redis connection is missing from worker context")
+            key = f"anithium-social:worker:job:{job_name}"
+            started = datetime.now(timezone.utc)
+            try:
+                await redis.hset(
+                    key,
+                    mapping={
+                        "last_status": "running",
+                        "last_started_at": started.isoformat(),
+                        "last_error": "",
+                    },
+                )
+                await redis.expire(key, WORKER_JOB_STATE_TTL_SECONDS)
+            except Exception:
+                logger.exception("Could not record start of worker job %s", job_name)
+
+            try:
+                result = await func(ctx)
+            except Exception as exc:
+                finished = datetime.now(timezone.utc)
+                try:
+                    await redis.hset(
+                        key,
+                        mapping={
+                            "last_status": "failed",
+                            "last_finished_at": finished.isoformat(),
+                            "last_duration_ms": str(max(0, int((finished - started).total_seconds() * 1000))),
+                            "last_error": type(exc).__name__,
+                        },
+                    )
+                    await redis.expire(key, WORKER_JOB_STATE_TTL_SECONDS)
+                except Exception:
+                    logger.exception("Could not record failure of worker job %s", job_name)
+                raise
+
+            finished = datetime.now(timezone.utc)
+            try:
+                safe_result = result if isinstance(result, dict) and all(
+                    isinstance(value, (str, int, float, bool)) or value is None
+                    for value in result.values()
+                ) else {}
+                await redis.hset(
+                    key,
+                    mapping={
+                        "last_status": "succeeded",
+                        "last_finished_at": finished.isoformat(),
+                        "last_duration_ms": str(max(0, int((finished - started).total_seconds() * 1000))),
+                        "last_result": __import__("json").dumps(safe_result, separators=(",", ":")),
+                        "last_error": "",
+                    },
+                )
+                await redis.expire(key, WORKER_JOB_STATE_TTL_SECONDS)
+            except Exception:
+                logger.exception("Could not record success of worker job %s", job_name)
+            return result
+        return wrapped
+    return decorator
 
 
 async def _worker_heartbeat_loop(redis: Any) -> None:
@@ -134,6 +201,7 @@ async def worker_health_check(_: dict[str, Any]) -> dict[str, str]:
     return {"status": "ok"}
 
 
+@track_worker_job("publishing")
 async def process_scheduled_posts(ctx: dict[str, Any]) -> dict[str, int]:
     """Claim due jobs quickly, then publish with isolated sessions and bounded concurrency."""
     now = datetime.now(timezone.utc)
@@ -309,6 +377,7 @@ def stale_job_cutoff(now: datetime | None = None) -> datetime:
     return reference.astimezone(timezone.utc) - timedelta(minutes=20)
 
 
+@track_worker_job("stale-job-recovery")
 async def recover_stale_publishing_jobs(ctx: dict[str, Any]) -> dict[str, int]:
     """Mark abandoned in-flight publishes as unknown; never retry uncertain provider outcomes."""
     cutoff = stale_job_cutoff()
@@ -398,6 +467,7 @@ async def _mark_instagram_account_reauthorization_required(
 
 
 @redis_singleton_job("instagram-token-health")
+@track_worker_job("instagram-token-health")
 async def sync_instagram_token_health(ctx: dict[str, Any]) -> dict[str, int]:
     """Inspect active Instagram credentials without holding DB connections during provider I/O."""
     checked = 0
@@ -483,6 +553,7 @@ async def sync_instagram_token_health(ctx: dict[str, Any]) -> dict[str, int]:
 
 
 @redis_singleton_job("instagram-insights")
+@track_worker_job("instagram-insights")
 async def sync_instagram_insights(ctx: dict[str, Any]) -> dict[str, int]:
     """Collect Instagram snapshots without holding DB connections during provider I/O."""
     today = datetime.now(timezone.utc).date()
