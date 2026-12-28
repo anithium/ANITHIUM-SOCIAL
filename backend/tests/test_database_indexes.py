@@ -22,3 +22,10 @@ def test_instagram_accounts_track_insights_sync_cursor() -> None:
 
 def test_instagram_accounts_track_token_check_attempts() -> None:
     assert "last_token_check_attempted_at" in SocialAccount.__table__.columns
+
+
+def test_social_account_worker_cursors_have_matching_indexes() -> None:
+    index_names = {index.name for index in SocialAccount.__table__.indexes}
+
+    assert "ix_social_accounts_insights_sync_cursor" in index_names
+    assert "ix_social_accounts_token_attempt_cursor" in index_names
