@@ -115,6 +115,7 @@ async def update_workspace_member_role(
     membership = await get_membership(workspace_id, user.id, db)
     if membership.role != "owner":
         raise HTTPException(status_code=403, detail="Only workspace owners can manage member roles")
+    await lock_workspace_membership_writes(workspace_id, db)
     result = await db.execute(
         select(WorkspaceMember).where(
             WorkspaceMember.id == member_id,
@@ -166,6 +167,7 @@ async def remove_workspace_member(
     membership = await get_membership(workspace_id, user.id, db)
     if membership.role != "owner":
         raise HTTPException(status_code=403, detail="Only workspace owners can manage members")
+    await lock_workspace_membership_writes(workspace_id, db)
     result = await db.execute(select(WorkspaceMember).where(
         WorkspaceMember.id == member_id, WorkspaceMember.workspace_id == workspace_id
     ).with_for_update())
