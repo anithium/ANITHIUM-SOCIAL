@@ -12,6 +12,8 @@ type ConnectedAccount = {
   account_name: string;
   status: string;
   token_expires_at: string | null;
+  token_data_access_expires_at: string | null;
+  last_token_checked_at: string | null;
   scopes: string[];
   created_at: string;
 };
@@ -83,7 +85,7 @@ export default function AccountsPage() {
       );
       setAccounts((current) => current.map((item) =>
         item.id === account.id
-          ? { ...item, status: "disconnected", token_expires_at: null }
+          ? { ...item, status: "disconnected", token_expires_at: null, token_data_access_expires_at: null }
           : item,
       ));
       setNotice(account.account_name + " has been disconnected. Publishing history was preserved.");
@@ -148,11 +150,12 @@ export default function AccountsPage() {
                 <article key={account.id} className="flex flex-wrap items-center justify-between gap-3 py-4">
                   <div>
                     <p className="text-sm font-semibold text-slate-800">{account.account_name}</p>
-                    <p className="mt-1 text-xs capitalize text-slate-500">{account.platform} · {account.status}</p>
+                    <p className="mt-1 text-xs capitalize text-slate-500">{account.platform} · {account.status.replaceAll("_", " ")}</p>
+                    {account.last_token_checked_at && <p className="mt-1 text-[11px] text-slate-400">Last checked: {new Date(account.last_token_checked_at).toLocaleString()}</p>}
                   </div>
                   <div className="flex items-center gap-3">
                     <span className={account.status === "active" ? "rounded-full bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-700" : "rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-600"}>
-                      {account.status === "active" ? "Connected" : "Disconnected"}
+                      {account.status === "active" ? "Connected" : account.status === "reauth_required" ? "Reconnect required" : "Disconnected"}
                     </span>
                     {account.status === "active" && (
                       <button
