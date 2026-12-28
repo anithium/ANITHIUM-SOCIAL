@@ -355,7 +355,7 @@ async def sync_instagram_insights(ctx: dict[str, Any]) -> dict[str, int]:
                 SocialAccount.platform == "instagram",
                 SocialAccount.status == "active",
             )
-            .order_by(SocialAccount.created_at.asc())
+            .order_by(SocialAccount.last_insights_synced_at.asc().nullsfirst(), SocialAccount.id.asc())
             .limit(100)
         )
         accounts = result.scalars().all()
@@ -442,6 +442,15 @@ async def sync_instagram_insights(ctx: dict[str, Any]) -> dict[str, int]:
                 except Exception:
                     await db.rollback()
                     logger.exception("Instagram insight sync failed for account %s", account_id)
+
+            # Advance the account's sync cursor even after a provider error so one
+            # failing account cannot monopolize every batch. A crashed worker leaves
+            # untouched accounts at the front of the queue for the next run.
+            async with SessionFactory() as checkpoint_db:
+                checkpoint = await checkpoint_db.get(SocialAccount, account_id)
+                if checkpoint is not None:
+                    checkpoint.last_insights_synced_at = datetime.now(timezone.utc)
+                    await checkpoint_db.commit()
 
             if account_succeeded:
                 accounts_processed += 1
