@@ -94,6 +94,9 @@ async def publishing_queue_health(
             state = await redis_client.hgetall(
                 f"anithium-social:worker:job:{name}"
             )
+            if not state:
+                worker_jobs[name] = state
+                continue
             state["is_stale"] = "false"
             if state.get("last_status") == "running" and state.get("last_started_at"):
                 try:
