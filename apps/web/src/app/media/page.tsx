@@ -21,6 +21,10 @@ export default function MediaLibraryPage() {
   const [deletingId, setDeletingId] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [search, setSearch] = useState("");
+  const [typeFilter, setTypeFilter] = useState("all");
+  const [hasMore, setHasMore] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -40,8 +44,8 @@ export default function MediaLibraryPage() {
   useEffect(() => {
     if (!workspaceId) return;
     let active = true;
-    apiRequest<MediaAsset[]>("/workspaces/" + workspaceId + "/media?limit=100")
-      .then((items) => { if (active) setAssets(items); })
+    apiRequest<MediaAsset[]>("/workspaces/" + workspaceId + "/media?limit=100&offset=0")
+      .then((items) => { if (active) { setAssets(items); setHasMore(items.length === 100); } })
       .catch((err: unknown) => {
         if (active) setError(err instanceof Error ? err.message : "Unable to load media.");
       });
@@ -91,6 +95,26 @@ export default function MediaLibraryPage() {
     }
   }
 
+  const filteredAssets = assets.filter((asset) => {
+    const matchesSearch = asset.original_filename.toLowerCase().includes(search.trim().toLowerCase());
+    const matchesType = typeFilter === "all" || (typeFilter === "images" ? asset.content_type.startsWith("image/") : asset.content_type.startsWith("video/"));
+    return matchesSearch && matchesType;
+  });
+
+  async function loadMore() {
+    if (!workspaceId || loadingMore || !hasMore) return;
+    setLoadingMore(true);
+    try {
+      const next = await apiRequest<MediaAsset[]>(`/workspaces/${workspaceId}/media?limit=100&offset=${assets.length}`);
+      setAssets((current) => [...current, ...next]);
+      setHasMore(next.length === 100);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to load more media.");
+    } finally {
+      setLoadingMore(false);
+    }
+  }
+
   if (loading) return <main className="grid min-h-screen place-items-center text-sm text-slate-500">Loading media library…</main>;
 
   return (
@@ -126,15 +150,25 @@ export default function MediaLibraryPage() {
         </section>
 
         <section className="mt-6 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-          <div className="flex items-center justify-between"><div><h2 className="font-semibold">Your files</h2><p className="mt-1 text-xs text-slate-500">{assets.length} file{assets.length === 1 ? "" : "s"} in this workspace</p></div><span className="text-xl text-violet-500">▧</span></div>
-          {assets.length === 0 ? (
+          <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="font-semibold">Your files</h2><p className="mt-1 text-xs text-slate-500">{assets.length}{hasMore ? "+" : ""} file{assets.length === 1 ? "" : "s"} loaded in this workspace</p></div><span className="text-xl text-violet-500">▧</span></div>
+          <div className="mt-4 grid gap-3 sm:grid-cols-[1fr_180px]">
+            <label className="grid gap-1.5 text-xs font-semibold text-slate-600">Search files
+              <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search by filename…" className="h-10 rounded-lg border border-slate-200 px-3 text-sm font-normal outline-none focus:border-violet-400" />
+            </label>
+            <label className="grid gap-1.5 text-xs font-semibold text-slate-600">File type
+              <select value={typeFilter} onChange={(event) => setTypeFilter(event.target.value)} className="h-10 rounded-lg border border-slate-200 bg-white px-3 text-sm font-normal">
+                <option value="all">All files</option><option value="images">Images</option><option value="videos">Videos</option>
+              </select>
+            </label>
+          </div>
+          {filteredAssets.length === 0 ? (
             <div className="mt-5 rounded-xl border border-dashed border-slate-200 px-4 py-12 text-center"><p className="text-sm font-medium text-slate-600">Your media library is empty</p><p className="mt-2 text-xs text-slate-400">Upload an image or video to get started.</p></div>
           ) : (
             <div className="mt-5 divide-y divide-slate-100">
-              {assets.map((asset) => (
+              {filteredAssets.map((asset) => (
                 <article key={asset.id} className="flex flex-wrap items-center justify-between gap-4 py-4">
                   <div className="flex min-w-0 items-center gap-3">
-                    <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-violet-50 text-lg text-violet-600">{asset.content_type.startsWith("video/") ? "▶" : "▧"}</span>
+                    <div className="grid size-14 shrink-0 place-items-center overflow-hidden rounded-xl bg-violet-50 text-lg text-violet-600">{asset.content_type.startsWith("image/") ? <img src={(process.env.NEXT_PUBLIC_API_URL || "http://localhost:8001") + asset.content_url} alt={asset.original_filename} className="h-full w-full object-cover" loading="lazy" /> : "▶"}</div>
                     <div className="min-w-0"><p className="truncate text-sm font-medium text-slate-800">{asset.original_filename}</p><p className="mt-1 text-xs text-slate-400">{asset.content_type} · {formatBytes(asset.size_bytes)}</p></div>
                   </div>
                   <div className="flex shrink-0 items-center gap-2">
@@ -145,6 +179,7 @@ export default function MediaLibraryPage() {
               ))}
             </div>
           )}
+          {hasMore && <div className="mt-5 flex justify-center"><button type="button" onClick={() => void loadMore()} disabled={loadingMore} className="rounded-xl border border-slate-200 px-5 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">{loadingMore ? "Loading…" : "Load more files"}</button></div>}
         </section>
       </div>
     </main>
