@@ -1,4 +1,4 @@
-from app.db.models import Notification, PostVariant, PublishingJob
+from app.db.models import Notification, PostVariant, PublishingJob, SocialAccount
 
 
 def test_publishing_analytics_join_columns_have_indexes() -> None:
@@ -14,3 +14,7 @@ def test_unread_notifications_have_workspace_scoped_index() -> None:
 
     assert "ix_notifications_user_workspace_unread" in notification_indexes
     assert "ix_notifications_user_unread" not in notification_indexes
+
+
+def test_instagram_accounts_track_insights_sync_cursor() -> None:
+    assert "last_insights_synced_at" in SocialAccount.__table__.columns
