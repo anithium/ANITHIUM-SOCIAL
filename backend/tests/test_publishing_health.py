@@ -1,0 +1,48 @@
+import asyncio
+from unittest.mock import AsyncMock, Mock
+from uuid import uuid4
+
+from app.api.routes import publishing
+
+
+def test_publishing_queue_health_returns_workspace_scoped_summary(monkeypatch) -> None:
+    workspace_id = uuid4()
+    user = Mock()
+    db = Mock()
+
+    status_result = Mock()
+    status_result.all.return_value = [
+        ("scheduled", 2),
+        ("unknown", 1),
+        ("custom_state", 3),
+    ]
+    overdue_result = Mock()
+    overdue_result.scalar_one.return_value = 1
+    stale_result = Mock()
+    stale_result.scalar_one.return_value = 2
+    db.execute = AsyncMock(
+        side_effect=[status_result, overdue_result, stale_result]
+    )
+    membership_check = AsyncMock()
+    monkeypatch.setattr(publishing, "require_workspace_member", membership_check)
+
+    result = asyncio.run(
+        publishing.publishing_queue_health(workspace_id, user, db)
+    )
+
+    assert result["workspace_id"] == str(workspace_id)
+    assert result["jobs_by_status"] == {
+        "scheduled": 2,
+        "processing": 0,
+        "published": 0,
+        "failed": 0,
+        "unknown": 1,
+        "cancelled": 0,
+        "other": 3,
+    }
+    assert result["overdue_scheduled"] == 1
+    assert result["stale_processing"] == 2
+    assert result["needs_attention"] == 1
+    assert result["stale_after_minutes"] == 20
+    membership_check.assert_awaited_once_with(workspace_id, user, db)
+    assert db.execute.await_count == 3
