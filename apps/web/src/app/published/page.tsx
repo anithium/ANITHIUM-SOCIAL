@@ -20,6 +20,13 @@ type MediaInsightsResponse = {
   source: string;
 };
 
+type PublishingAttemptEvent = {
+  attempt: number;
+  event: string;
+  occurred_at: string;
+  retry_delay_seconds?: number;
+};
+
 type PublishingRecord = {
   id: string;
   post_id: string;
@@ -32,6 +39,7 @@ type PublishingRecord = {
   max_attempts: number;
   provider_post_id: string | null;
   last_error: string | null;
+  attempt_history: PublishingAttemptEvent[];
   started_at: string | null;
   finished_at: string | null;
   created_at: string;
@@ -144,6 +152,43 @@ export default function PublishedPage() {
                   {record.finished_at && <p>Finished: {new Date(record.finished_at).toLocaleString()}</p>}
                   {record.provider_post_id && <p className="break-all">Instagram media ID: {record.provider_post_id}</p>}
                 </div>
+                {record.attempt_history?.length > 0 && (
+                  <div className="mt-4 rounded-xl bg-slate-50 p-3">
+                    <div className="flex items-center justify-between gap-3">
+                      <p className="text-xs font-semibold text-slate-700">Attempt timeline</p>
+                      <span className="text-[11px] text-slate-400">{record.attempt_history.length} events</span>
+                    </div>
+                    <ol className="mt-3 space-y-3">
+                      {record.attempt_history.map((event, index) => {
+                        const labels: Record<string, string> = {
+                          started: "Publishing started",
+                          retry_scheduled: "Retry scheduled",
+                          published: "Published successfully",
+                          failed: "Publishing failed",
+                          unknown: "Outcome unknown",
+                        };
+                        const label = labels[event.event] || event.event.replaceAll("_", " ");
+                        return (
+                          <li key={index} className="flex gap-3 text-xs">
+                            <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-violet-500" aria-hidden="true" />
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                                <p className="font-medium capitalize text-slate-700">{label}</p>
+                                <time className="text-[11px] text-slate-400" dateTime={event.occurred_at}>
+                                  {new Date(event.occurred_at).toLocaleString()}
+                                </time>
+                              </div>
+                              <p className="mt-1 text-[11px] text-slate-500">
+                                Attempt {event.attempt}
+                                {event.retry_delay_seconds ? ` · retry in ${event.retry_delay_seconds}s` : ""}
+                              </p>
+                            </div>
+                          </li>
+                        );
+                      })}
+                    </ol>
+                  </div>
+                )}
                 {record.last_error && <p className="mt-3 rounded-lg border border-red-100 bg-red-50 p-3 text-xs text-red-700">{record.last_error}</p>}
                 {record.status === "published" && record.platform === "instagram" && (
                   <div className="mt-3">
