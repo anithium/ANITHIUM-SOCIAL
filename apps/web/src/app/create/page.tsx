@@ -311,7 +311,7 @@ export default function CreatePostPage() {
                   <label htmlFor="publish-account" className="text-sm font-semibold text-slate-700">Publish to Instagram</label>
                   <span className="text-xs tabular-nums text-slate-400">{caption.length.toLocaleString()} / 20,000</span>
                 </div>
-                <label htmlFor="publish-account" className="sr-only" className="text-sm font-semibold text-slate-700">Publish to Instagram</label>
+                <label htmlFor="publish-account" className="sr-only">Publish to Instagram</label>
                 <select id="publish-account" value={selectedAccountId} onChange={(event) => setSelectedAccountId(event.target.value)} disabled={socialAccounts.length === 0} className="mt-2 h-11 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm">
                   {socialAccounts.length === 0 ? <option value="">No active Instagram account connected</option> : socialAccounts.map((account) => <option key={account.id} value={account.id}>{account.account_name}</option>)}
                 </select>
