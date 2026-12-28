@@ -443,7 +443,7 @@ async def list_post_media(
     db: AsyncSession = Depends(get_db),
 ) -> list[dict[str, object]]:
     await require_workspace_member(workspace_id, user, db)
-    await get_workspace_post(workspace_id, post_id, db, for_update=True)
+    await get_workspace_post(workspace_id, post_id, db)
     result = await db.execute(
         select(PostMedia, MediaAsset)
         .join(MediaAsset, MediaAsset.id == PostMedia.media_asset_id)
@@ -462,7 +462,7 @@ async def attach_post_media(
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, object]:
     await require_workspace_role(workspace_id, user, db, {"owner", "editor"})
-    post = await get_workspace_post(workspace_id, post_id, db)
+    post = await get_workspace_post(workspace_id, post_id, db, for_update=True)
     if post.status != "draft":
         raise HTTPException(status_code=409, detail="Only draft posts can be edited")
     result = await db.execute(
