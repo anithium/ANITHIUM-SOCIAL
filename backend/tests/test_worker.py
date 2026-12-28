@@ -1,8 +1,9 @@
+import asyncio
 from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from app.worker import stale_job_cutoff
+from app.worker import WORKER_JOB_STATE_TTL_SECONDS, stale_job_cutoff, track_worker_job
 
 
 def test_stale_job_cutoff_uses_twenty_minute_utc_window() -> None:
@@ -22,3 +23,63 @@ def test_stale_job_cutoff_normalizes_utc_aware_input() -> None:
 def test_stale_job_cutoff_rejects_naive_datetime() -> None:
     with pytest.raises(ValueError, match="timezone-aware"):
         stale_job_cutoff(datetime(2026, 12, 28, 2, 0))
+
+
+
+class FakeRedis:
+    def __init__(self):
+        self.hashes = {}
+        self.expirations = {}
+
+    async def hset(self, key, *, mapping):
+        self.hashes.setdefault(key, {}).update(mapping)
+
+    async def expire(self, key, seconds):
+        self.expirations[key] = seconds
+        return True
+
+
+def test_track_worker_job_records_success_and_safe_result() -> None:
+    redis = FakeRedis()
+
+    @track_worker_job("sample")
+    async def job(ctx):
+        return {"processed": 3, "ok": True}
+
+    result = asyncio.run(job({"redis": redis}))
+
+    state = redis.hashes["anithium-social:worker:job:sample"]
+    assert result == {"processed": 3, "ok": True}
+    assert state["last_status"] == "succeeded"
+    assert state["last_result"] == '{"processed":3,"ok":true}'
+    assert state["last_error"] == ""
+    assert int(state["last_duration_ms"]) >= 0
+    assert state["last_started_at"]
+    assert state["last_finished_at"]
+    assert redis.expirations["anithium-social:worker:job:sample"] == WORKER_JOB_STATE_TTL_SECONDS
+
+
+def test_track_worker_job_records_failure_and_reraises() -> None:
+    redis = FakeRedis()
+
+    @track_worker_job("sample")
+    async def job(ctx):
+        raise ValueError("sensitive provider response must not be stored")
+
+    with pytest.raises(ValueError, match="sensitive provider response"):
+        asyncio.run(job({"redis": redis}))
+
+    state = redis.hashes["anithium-social:worker:job:sample"]
+    assert state["last_status"] == "failed"
+    assert state["last_error"] == "ValueError"
+    assert "sensitive provider response" not in str(state)
+    assert state["last_finished_at"]
+
+
+def test_track_worker_job_requires_arq_redis_context() -> None:
+    @track_worker_job("sample")
+    async def job(ctx):
+        return {"processed": 1}
+
+    with pytest.raises(RuntimeError, match="Redis connection is missing"):
+        asyncio.run(job({}))
