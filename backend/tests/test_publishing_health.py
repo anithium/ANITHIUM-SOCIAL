@@ -30,6 +30,11 @@ def test_publishing_queue_health_returns_workspace_scoped_summary(monkeypatch) -
         "get",
         AsyncMock(return_value="2026-12-28T10:00:00+00:00"),
     )
+    monkeypatch.setattr(
+        publishing.redis_client,
+        "hgetall",
+        AsyncMock(return_value={"last_status": "succeeded"}),
+    )
 
     result = asyncio.run(
         publishing.publishing_queue_health(workspace_id, user, db)
@@ -52,6 +57,12 @@ def test_publishing_queue_health_returns_workspace_scoped_summary(monkeypatch) -
     assert result["worker"] == {
         "status": "healthy",
         "last_seen_at": "2026-12-28T10:00:00+00:00",
+        "jobs": {
+            "publishing": {"last_status": "succeeded"},
+            "stale-job-recovery": {"last_status": "succeeded"},
+            "instagram-insights": {"last_status": "succeeded"},
+            "instagram-token-health": {"last_status": "succeeded"},
+        },
     }
     membership_check.assert_awaited_once_with(workspace_id, user, db)
     assert db.execute.await_count == 3
@@ -75,9 +86,14 @@ def test_publishing_queue_health_reports_missing_worker_heartbeat(monkeypatch) -
     monkeypatch.setattr(
         publishing.redis_client, "get", AsyncMock(return_value=None)
     )
+    monkeypatch.setattr(
+        publishing.redis_client, "hgetall", AsyncMock(return_value={})
+    )
 
     result = asyncio.run(
         publishing.publishing_queue_health(workspace_id, user, db)
     )
 
-    assert result["worker"] == {"status": "unavailable", "last_seen_at": None}
+    assert result["worker"]["status"] == "unavailable"
+    assert result["worker"]["last_seen_at"] is None
+    assert all(not state for state in result["worker"]["jobs"].values())
