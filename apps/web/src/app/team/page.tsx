@@ -225,7 +225,7 @@ export default function TeamPage() {
             <button disabled={busy || !workspaceId || !email.trim()} className="rounded-lg bg-violet-600 px-4 py-3 text-sm font-semibold text-white disabled:opacity-50">{busy ? "Please wait…" : "Add member"}</button>
           </form>
           <div className="mt-5 rounded-lg bg-slate-50 p-3 text-xs leading-5 text-slate-600"><strong>Roles:</strong> Owner manages the workspace. Approver reviews content. Editor prepares content. Viewer has read access.</div>
-        </div>
+        </div>}
         <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
           <div className="flex items-center justify-between"><div><h2 className="font-semibold">Workspace members</h2><p className="mt-1 text-xs text-slate-500">{members.length} member{members.length === 1 ? "" : "s"}</p></div><button type="button" disabled={busy || !workspaceId} onClick={() => void loadMembers(workspaceId)} className="text-xs font-semibold text-violet-600 disabled:opacity-50">Refresh</button></div>
           <div className="mt-5 divide-y divide-slate-100">
