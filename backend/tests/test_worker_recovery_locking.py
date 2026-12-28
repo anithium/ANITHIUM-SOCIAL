@@ -1,4 +1,3 @@
-from datetime import datetime, timezone
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -50,6 +49,33 @@ class FakeSession:
         self.committed = True
 
 
+class FakeLock:
+    async def acquire(self):
+        return True
+
+    async def release(self):
+        return None
+
+
+class FakeRedis:
+    def __init__(self):
+        self.hashes = {}
+
+    def lock(self, *_args, **_kwargs):
+        return FakeLock()
+
+    async def hdel(self, key, *fields):
+        state = self.hashes.setdefault(key, {})
+        for field in fields:
+            state.pop(field, None)
+
+    async def hset(self, key, *, mapping):
+        self.hashes.setdefault(key, {}).update(mapping)
+
+    async def expire(self, *_args, **_kwargs):
+        return True
+
+
 def test_stale_recovery_locks_post_before_publishing_job(monkeypatch) -> None:
     job_id = uuid4()
     post_id = uuid4()
@@ -78,10 +104,9 @@ def test_stale_recovery_locks_post_before_publishing_job(monkeypatch) -> None:
         lambda *_args, **_kwargs: "unknown",
     )
 
-    # Exercise the recovery implementation itself; Redis singleton and telemetry
-    # wrappers are covered independently and are not part of this lock-order test.
-    recovery = worker.recover_stale_publishing_jobs.__wrapped__.__wrapped__
-    result = asyncio.run(recovery({}))
+    result = asyncio.run(
+        worker.recover_stale_publishing_jobs({"redis": FakeRedis()})
+    )
 
     assert result == {"recovered": 1, "reconciled_published": 0}
     assert len(session.statements) == 3
