@@ -1,0 +1,86 @@
+from datetime import datetime, timedelta, timezone
+from uuid import UUID
+
+from fastapi import APIRouter, Depends
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.deps import get_current_user, require_workspace_member
+from app.db.models import Post, PostVariant, PublishingJob, User
+from app.db.session import get_db
+
+router = APIRouter(
+    prefix="/workspaces/{workspace_id}/publishing",
+    tags=["publishing"],
+)
+
+STALE_PROCESSING_MINUTES = 20
+
+
+@router.get("/health")
+async def publishing_queue_health(
+    workspace_id: UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, object]:
+    """Return workspace-scoped publishing queue counts without exposing job payloads."""
+    await require_workspace_member(workspace_id, user, db)
+
+    now = datetime.now(timezone.utc)
+    stale_cutoff = now - timedelta(minutes=STALE_PROCESSING_MINUTES)
+    scope = (
+        select(PublishingJob)
+        .join(PostVariant, PostVariant.id == PublishingJob.post_variant_id)
+        .join(Post, Post.id == PostVariant.post_id)
+        .where(Post.workspace_id == workspace_id)
+    )
+
+    status_result = await db.execute(
+        select(PublishingJob.status, func.count(PublishingJob.id))
+        .select_from(PublishingJob)
+        .join(PostVariant, PostVariant.id == PublishingJob.post_variant_id)
+        .join(Post, Post.id == PostVariant.post_id)
+        .where(Post.workspace_id == workspace_id)
+        .group_by(PublishingJob.status)
+    )
+    status_counts = {status: count for status, count in status_result.all()}
+
+    overdue_result = await db.execute(
+        select(func.count())
+        .select_from(scope.where(
+            PublishingJob.status == "scheduled",
+            PublishingJob.scheduled_at <= now,
+        ).subquery())
+    )
+    stale_result = await db.execute(
+        select(func.count())
+        .select_from(scope.where(
+            PublishingJob.status == "processing",
+            PublishingJob.started_at.is_not(None),
+            PublishingJob.started_at <= stale_cutoff,
+        ).subquery())
+    )
+
+    known_statuses = (
+        "scheduled",
+        "processing",
+        "published",
+        "failed",
+        "unknown",
+        "cancelled",
+    )
+    normalized_counts = {status: int(status_counts.get(status, 0)) for status in known_statuses}
+    normalized_counts["other"] = sum(
+        int(count) for status, count in status_counts.items()
+        if status not in known_statuses
+    )
+
+    return {
+        "workspace_id": str(workspace_id),
+        "generated_at": now.isoformat(),
+        "jobs_by_status": normalized_counts,
+        "overdue_scheduled": int(overdue_result.scalar_one() or 0),
+        "stale_processing": int(stale_result.scalar_one() or 0),
+        "needs_attention": normalized_counts["failed"] + normalized_counts["unknown"],
+        "stale_after_minutes": STALE_PROCESSING_MINUTES,
+    }
