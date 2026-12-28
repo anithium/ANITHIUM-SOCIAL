@@ -938,8 +938,13 @@ async def schedule_post(
         media_items and media_items[0][1].content_type not in {"image/jpeg", "image/png", "video/mp4"}
     )):
         raise HTTPException(status_code=422, detail="Facebook scheduling supports text-only posts or one JPEG/PNG image or MP4 video")
-    elif account.platform == "linkedin" and media_items:
-        raise HTTPException(status_code=422, detail="LinkedIn member scheduling currently supports text-only posts")
+    elif account.platform == "linkedin":
+        if media_items:
+            raise HTTPException(status_code=422, detail="LinkedIn member scheduling currently supports text-only posts")
+        if account.token_type != "MEMBER" or "w_member_social" not in (account.scopes or []):
+            raise HTTPException(status_code=409, detail="Reconnect LinkedIn and grant the Share on LinkedIn permission before scheduling.")
+        if not (variant.caption or post.caption).strip() or len(variant.caption or post.caption) > 3000:
+            raise HTTPException(status_code=422, detail="LinkedIn scheduled posts need text between 1 and 3,000 characters.")
 
     existing_result = await db.execute(
         select(PublishingJob).where(
