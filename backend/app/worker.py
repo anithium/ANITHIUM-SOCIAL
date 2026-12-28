@@ -178,6 +178,7 @@ async def process_scheduled_posts(ctx: dict[str, Any]) -> dict[str, int]:
                             current_variant = await db.get(PostVariant, variant.id)
                             if current_post is not None:
                                 current_post.status = "scheduled"
+                                current_post.scheduled_at = current_job.scheduled_at
                             if current_variant is not None:
                                 current_variant.status = "scheduled"
                             notification_type = "retry_scheduled"
