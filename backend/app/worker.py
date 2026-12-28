@@ -333,6 +333,13 @@ async def process_scheduled_posts(ctx: dict[str, Any]) -> dict[str, int]:
                     return True
                 except HTTPException as exc:
                     await db.rollback()
+                    # Keep the global Post -> PublishingJob lock order used by
+                    # API mutations and manual retries.
+                    await db.execute(
+                        select(Post.id)
+                        .where(Post.id == post_id)
+                        .with_for_update()
+                    )
                     active_job_result = await db.execute(
                         select(PublishingJob)
                         .where(
@@ -401,6 +408,13 @@ async def process_scheduled_posts(ctx: dict[str, Any]) -> dict[str, int]:
                 except Exception:
                     await db.rollback()
                     logger.exception("Unexpected publishing worker error for job %s", job_id)
+                    # Lock Post before PublishingJob to match API retry,
+                    # cancellation and other post-state mutations.
+                    await db.execute(
+                        select(Post.id)
+                        .where(Post.id == post_id)
+                        .with_for_update()
+                    )
                     recovery_result = await db.execute(
                         select(PublishingJob, PostVariant, Post)
                         .join(PostVariant, PostVariant.id == PublishingJob.post_variant_id)
