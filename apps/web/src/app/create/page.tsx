@@ -7,7 +7,7 @@ import { apiRequest } from "@/lib/api";
 import type { MediaAsset, Post, PostMedia, Workspace } from "@/lib/api";
 
 type SocialAccount = { id: string; platform: string; account_name: string; status: string };
-type PostVariant = { id: string; social_account_id: string; platform: string };
+type PostVariant = { id: string; social_account_id: string; platform: string; caption?: string };
 
 export default function CreatePostPage() {
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
@@ -103,7 +103,13 @@ export default function CreatePostPage() {
       }
       if (selectedAccountId) {
         const variants = await apiRequest<PostVariant[]>(`/workspaces/${workspaceId}/posts/${saved.id}/variants`);
-        if (!variants.some((variant) => variant.social_account_id === selectedAccountId)) {
+        const selectedVariant = variants.find((variant) => variant.social_account_id === selectedAccountId);
+        if (selectedVariant) {
+          await apiRequest<PostVariant>(`/workspaces/${workspaceId}/posts/${saved.id}/variants/${selectedVariant.id}`, {
+            method: "PATCH",
+            body: JSON.stringify({ caption }),
+          });
+        } else {
           await apiRequest<PostVariant>(`/workspaces/${workspaceId}/posts/${saved.id}/variants`, {
             method: "POST",
             body: JSON.stringify({ social_account_id: selectedAccountId, caption }),
@@ -301,7 +307,11 @@ export default function CreatePostPage() {
                 className="mt-3 min-h-64 w-full resize-y rounded-xl border border-slate-200 bg-white p-4 text-sm leading-7 outline-none transition focus:border-violet-400 focus:ring-4 focus:ring-violet-100"
               />
               <section className="mt-5 rounded-xl border border-slate-200 p-4">
-                <label htmlFor="publish-account" className="text-sm font-semibold text-slate-700">Publish to Instagram</label>
+                <div className="mb-3 flex items-center justify-between gap-3">
+                  <label htmlFor="publish-account" className="text-sm font-semibold text-slate-700">Publish to Instagram</label>
+                  <span className="text-xs tabular-nums text-slate-400">{caption.length.toLocaleString()} / 20,000</span>
+                </div>
+                <label htmlFor="publish-account" className="sr-only" className="text-sm font-semibold text-slate-700">Publish to Instagram</label>
                 <select id="publish-account" value={selectedAccountId} onChange={(event) => setSelectedAccountId(event.target.value)} disabled={socialAccounts.length === 0} className="mt-2 h-11 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm">
                   {socialAccounts.length === 0 ? <option value="">No active Instagram account connected</option> : socialAccounts.map((account) => <option key={account.id} value={account.id}>{account.account_name}</option>)}
                 </select>
@@ -330,7 +340,10 @@ export default function CreatePostPage() {
               </section>
               <div className="mt-2 flex items-center justify-between text-xs text-slate-400">
                 <span>Up to 20,000 characters</span>
-                <span>{caption.length.toLocaleString()} / 20,000</span>
+                <span>{Math.max(0, 20_000 - caption.length).toLocaleString()} remaining</span>
+              </div>
+              <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-100" aria-hidden="true">
+                <div className={`h-full rounded-full ${caption.length > 19_000 ? "bg-amber-500" : "bg-violet-500"}`} style={{ width: `${Math.min(100, caption.length / 20_000 * 100)}%` }} />
               </div>
               <section className="mt-5 rounded-xl border border-slate-200 p-4">
                 <label htmlFor="schedule-at" className="text-sm font-semibold text-slate-700">Schedule publishing</label>
@@ -347,6 +360,21 @@ export default function CreatePostPage() {
             <p className="mt-6 rounded-xl bg-violet-50 p-4 text-xs leading-5 text-violet-800">
               Instagram supports JPEG image posts and MP4 Reels. Schedule times use your device timezone; keep the public HTTPS media tunnel running.
             </p>
+          </section>
+
+          <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm md:p-6">
+            <div className="flex items-center justify-between gap-3">
+              <div><h2 className="font-semibold">Live preview</h2><p className="mt-1 text-xs text-slate-500">A quick read-through of your caption before publishing.</p></div>
+              <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-700">Preview</span>
+            </div>
+            <div className="mt-5 overflow-hidden rounded-xl border border-slate-200 bg-white">
+              <div className="flex items-center gap-3 border-b border-slate-100 p-3">
+                <span className="grid size-9 place-items-center rounded-full bg-violet-100 text-xs font-bold text-violet-700">IG</span>
+                <div className="min-w-0"><p className="truncate text-xs font-semibold text-slate-800">{socialAccounts.find((account) => account.id === selectedAccountId)?.account_name || "Instagram account"}</p><p className="text-[10px] text-slate-400">Post preview</p></div>
+              </div>
+              <div className="min-h-36 whitespace-pre-wrap break-words p-4 text-sm leading-6 text-slate-700">{caption || <span className="text-slate-400">Your caption will appear here as you write…</span>}</div>
+              <div className="border-t border-slate-100 px-4 py-3 text-[11px] text-slate-400">{selectedMediaIds.length} media attachment{selectedMediaIds.length === 1 ? "" : "s"} selected</div>
+            </div>
           </section>
 
           <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm md:p-6">
