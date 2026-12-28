@@ -33,6 +33,8 @@ async def list_social_accounts(
             "account_name": account.account_name,
             "status": account.status,
             "token_expires_at": account.token_expires_at,
+            "token_data_access_expires_at": account.token_data_access_expires_at,
+            "last_token_checked_at": account.last_token_checked_at,
             "scopes": account.scopes,
             "created_at": account.created_at,
             "updated_at": account.updated_at,
