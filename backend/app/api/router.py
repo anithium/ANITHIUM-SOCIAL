@@ -1,12 +1,13 @@
 from fastapi import APIRouter
 
-from app.api.routes import activity, analytics, auth, instagram, media, notifications, posts, social_accounts, workspaces
+from app.api.routes import activity, analytics, auth, instagram, media, notifications, posts, publishing, social_accounts, workspaces
 
 api_router = APIRouter(prefix="/api/v1")
 
 api_router.include_router(auth.router)
 api_router.include_router(workspaces.router)
 api_router.include_router(posts.router)
+api_router.include_router(publishing.router)
 api_router.include_router(media.router)
 api_router.include_router(social_accounts.router)
 api_router.include_router(analytics.router)
