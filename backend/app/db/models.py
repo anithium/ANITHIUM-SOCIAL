@@ -2,7 +2,7 @@ import uuid
 from datetime import date, datetime
 from typing import Any
 
-from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Index, Integer, JSON, String, Text, UniqueConstraint, Uuid, func
+from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Index, Integer, JSON, String, Text, UniqueConstraint, Uuid, func, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base, TimestampMixin
@@ -127,6 +127,12 @@ class PublishingJob(TimestampMixin, Base):
         UniqueConstraint("idempotency_key", name="uq_publishing_job_idempotency"),
         Index("ix_publishing_jobs_status_schedule", "status", "scheduled_at"),
         Index("ix_publishing_jobs_post_variant_id", "post_variant_id"),
+        Index(
+            "uq_publishing_jobs_active_variant",
+            "post_variant_id",
+            unique=True,
+            postgresql_where=text("status IN ('scheduled', 'processing')"),
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
