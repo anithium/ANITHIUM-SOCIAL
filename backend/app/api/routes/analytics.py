@@ -12,8 +12,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, require_workspace_member
 from app.core.config import settings
+from app.core.security import decrypt_secret
 from app.db.models import InstagramInsightSnapshot, Post, PostVariant, PublishingJob, SocialAccount, User
 from app.services.instagram_insights import fetch_account_insights_range
+from app.services.facebook_insights import fetch_facebook_page_insights
 from app.db.session import get_db
 
 router = APIRouter(
@@ -464,4 +466,78 @@ async def instagram_account_insights_history(
         "metrics": list(metrics.values()),
         "latest_captured_at": latest_captured_at.isoformat() if latest_captured_at else None,
         "source": "Anithium Social historical snapshots",
+    }
+
+
+@router.get("/facebook/{account_id}")
+async def facebook_page_insights(
+    workspace_id: UUID,
+    account_id: UUID,
+    since: date | None = Query(default=None, description="Inclusive UTC date"),
+    until: date | None = Query(default=None, description="Inclusive UTC date"),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, object]:
+    """Fetch Page-level Facebook insights for a Page connected to this workspace."""
+    await require_workspace_member(workspace_id, user, db)
+    today = datetime.now(timezone.utc).date()
+    end_date = until or today
+    start_date = since or (end_date - timedelta(days=27))
+    if start_date > end_date:
+        raise HTTPException(status_code=422, detail="since must be on or before until.")
+    if (end_date - start_date).days > 90:
+        raise HTTPException(status_code=422, detail="Facebook Page insights date ranges are limited to 90 days.")
+
+    result = await db.execute(
+        select(SocialAccount).where(
+            SocialAccount.id == account_id,
+            SocialAccount.workspace_id == workspace_id,
+            SocialAccount.platform == "facebook",
+        )
+    )
+    account = result.scalar_one_or_none()
+    if account is None:
+        raise HTTPException(status_code=404, detail="Facebook Page not found in this workspace.")
+    if account.status != "active" or not account.access_token_encrypted:
+        raise HTTPException(status_code=409, detail="Reconnect this Facebook Page before loading insights.")
+    required_scopes = {"read_insights", "pages_read_engagement"}
+    missing_scopes = required_scopes - set(account.scopes or [])
+    if missing_scopes:
+        raise HTTPException(
+            status_code=409,
+            detail="Facebook insights permissions are missing. Reconnect the Page and grant read_insights.",
+        )
+    if account.token_type != "PAGE":
+        raise HTTPException(status_code=409, detail="Reconnect this account to obtain a Facebook Page access token.")
+
+    try:
+        access_token = decrypt_secret(account.access_token_encrypted)
+    except (ValueError, RuntimeError):
+        raise HTTPException(status_code=503, detail="The Facebook Page credential cannot be read. Reconnect the Page.") from None
+
+    timeout = httpx.Timeout(20.0, connect=5.0)
+    try:
+        async with httpx.AsyncClient(timeout=timeout, follow_redirects=False) as client:
+            metrics = await fetch_facebook_page_insights(
+                client,
+                graph_base_url=f"https://graph.facebook.com/{settings.meta_graph_api_version}",
+                page_id=account.provider_account_id,
+                access_token=access_token,
+                since=start_date,
+                until=end_date,
+            )
+    except httpx.TimeoutException:
+        raise HTTPException(status_code=504, detail="Facebook insights request timed out. Please retry.") from None
+    except httpx.RequestError:
+        raise HTTPException(status_code=502, detail="Unable to reach Facebook insights. Please retry.") from None
+
+    return {
+        "account_id": str(account.id),
+        "account_name": account.account_name,
+        "platform": "facebook",
+        "period": "day",
+        "range": {"since": start_date.isoformat(), "until": end_date.isoformat(), "timezone": "UTC"},
+        "metrics": metrics,
+        "source": "Meta Graph API",
+        "limitations": ["Page insights require at least 100 Page likes and an ANALYZE task."],
     }
