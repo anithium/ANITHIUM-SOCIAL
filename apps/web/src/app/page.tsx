@@ -267,7 +267,9 @@ export default function Home() {
               const status = state.last_status || "never_run";
               const statusLabel = status === "succeeded" ? "Succeeded" : status === "failed" ? "Failed" : status === "running" ? "Running" : status === "never_run" ? "Never run" : status;
               const statusClass = status === "succeeded" ? "bg-emerald-50 text-emerald-700" : status === "failed" ? "bg-rose-50 text-rose-700" : status === "running" ? "bg-blue-50 text-blue-700" : "bg-slate-100 text-slate-600";
-              const lastRun = state.last_finished_at || state.last_started_at;
+              const lastRun = status === "running"
+                ? state.last_started_at
+                : state.last_finished_at || state.last_started_at;
               return (
                 <div key={jobName} className="rounded-xl border border-slate-100 p-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -276,7 +278,7 @@ export default function Home() {
                   </div>
                   <p className="mt-2 text-[11px] text-[var(--muted)]">
                     {lastRun ? `Last activity ${new Date(lastRun).toLocaleString()}` : "No execution recorded yet"}
-                    {state.last_duration_ms ? ` · ${(Number(state.last_duration_ms) / 1000).toFixed(1)}s` : ""}
+                    {status !== "running" && state.last_duration_ms ? ` · ${(Number(state.last_duration_ms) / 1000).toFixed(1)}s` : ""}
                   </p>
                   {status === "failed" && state.last_error && <p className="mt-1 text-[11px] text-rose-600">Error type: {state.last_error}</p>}
                 </div>
