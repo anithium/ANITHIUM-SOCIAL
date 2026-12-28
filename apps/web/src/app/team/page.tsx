@@ -24,6 +24,8 @@ export default function TeamPage() {
   const [inviteEmail, setInviteEmail] = useState("");
   const [inviteRole, setInviteRole] = useState("editor");
   const [invitations, setInvitations] = useState<Invitation[]>([]);
+  const [invitationsWorkspaceId, setInvitationsWorkspaceId] = useState("");
+  const [inviteLinkWorkspaceId, setInviteLinkWorkspaceId] = useState("");
   const [inviteBusy, setInviteBusy] = useState(false);
   const [inviteLink, setInviteLink] = useState("");
   const isOwner = workspaces.find((workspace) => workspace.id === workspaceId)?.owner_id === currentUserId;
@@ -68,16 +70,14 @@ export default function TeamPage() {
   useEffect(() => {
     let active = true;
     if (workspaceId && isOwner) {
-      setInvitations([]);
-      setInviteLink("");
       apiRequest<Invitation[]>("/workspaces/" + workspaceId + "/invitations").then((data) => {
-        if (active) setInvitations(data);
+        if (active) {
+          setInvitations(data);
+          setInvitationsWorkspaceId(workspaceId);
+        }
       }).catch((err) => {
         if (active) setError(err instanceof Error ? err.message : "Unable to load invitations.");
       });
-    } else {
-      setInvitations([]);
-      setInviteLink("");
     }
     return () => { active = false; };
   }, [workspaceId, isOwner]);
@@ -123,7 +123,9 @@ export default function TeamPage() {
       });
       const link = `${window.location.origin}/invitations/accept?token=${encodeURIComponent(result.token)}`;
       setInviteLink(link);
-      setInvitations((items) => [{ id: result.id, email: inviteEmail.trim().toLowerCase(), role: inviteRole, expires_at: result.expires_at, accepted_at: null, revoked_at: null, status: "pending" }, ...items]);
+      setInviteLinkWorkspaceId(workspaceId);
+      setInvitations((items) => [{ id: result.id, email: inviteEmail.trim().toLowerCase(), role: inviteRole, expires_at: result.expires_at, accepted_at: null, revoked_at: null, status: "pending" }, ...(invitationsWorkspaceId === workspaceId ? items : [])]);
+      setInvitationsWorkspaceId(workspaceId);
       setInviteEmail("");
       setNotice("Invitation created. Copy and share the secure link with the invitee.");
     } catch (err) {
@@ -179,6 +181,9 @@ export default function TeamPage() {
     } finally { setBusy(false); }
   }
 
+  const visibleInvitations = isOwner && invitationsWorkspaceId === workspaceId ? invitations : [];
+  const visibleInviteLink = isOwner && inviteLinkWorkspaceId === workspaceId ? inviteLink : "";
+
   if (loading) return <main className="min-h-screen grid place-items-center text-sm text-slate-500">Loading team…</main>;
   if (workspaces.length === 0) return <main className="min-h-screen grid place-items-center p-5 text-center"><div><h1 className="text-xl font-semibold text-slate-900">No workspace yet</h1><p className="mt-2 text-sm text-slate-500">Create a workspace before managing its team.</p><Link href="/" className="mt-4 inline-flex text-sm font-semibold text-violet-600">Back to dashboard</Link></div></main>;
 
@@ -205,10 +210,10 @@ export default function TeamPage() {
           <select aria-label="Invitation role" value={inviteRole} onChange={(event) => setInviteRole(event.target.value)} className="h-11 rounded-lg border border-slate-200 bg-white px-3 text-sm"><option value="editor">Editor</option><option value="approver">Approver</option><option value="viewer">Viewer</option></select>
           <button disabled={inviteBusy || !workspaceId || !inviteEmail.trim()} className="rounded-lg bg-violet-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{inviteBusy ? "Please wait…" : "Create invitation"}</button>
         </form>
-        {inviteLink && <div className="mt-4 rounded-xl bg-violet-50 p-3"><p className="text-xs font-semibold text-violet-900">Share this invitation link</p><p className="mt-2 break-all text-xs text-violet-800">{inviteLink}</p><button type="button" onClick={() => void copyInvitationLink()} className="mt-3 rounded-lg bg-violet-600 px-3 py-2 text-xs font-semibold text-white">Copy invitation link</button></div>}
+        {visibleInviteLink && <div className="mt-4 rounded-xl bg-violet-50 p-3"><p className="text-xs font-semibold text-violet-900">Share this invitation link</p><p className="mt-2 break-all text-xs text-violet-800">{visibleInviteLink}</p><button type="button" onClick={() => void copyInvitationLink()} className="mt-3 rounded-lg bg-violet-600 px-3 py-2 text-xs font-semibold text-white">Copy invitation link</button></div>}
         <div className="mt-5"><h3 className="text-sm font-semibold text-slate-800">Recent invitations</h3><div className="mt-2 divide-y divide-slate-100">
-          {invitations.map((invitation) => <div key={invitation.id} className="flex flex-wrap items-center gap-3 py-3"><div className="min-w-0 flex-1"><p className="truncate text-sm font-medium text-slate-800">{invitation.email}</p><p className="text-xs text-slate-500">{invitation.role} · expires {new Date(invitation.expires_at).toLocaleDateString()}</p></div><span className={`rounded-full px-2.5 py-1 text-xs font-medium capitalize ${invitation.status === "pending" ? "bg-amber-50 text-amber-700" : invitation.status === "accepted" ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-600"}`}>{invitation.status}</span>{invitation.status === "pending" && <button type="button" disabled={inviteBusy} onClick={() => void revokeInvitation(invitation)} className="text-xs font-semibold text-rose-600">Revoke</button>}</div>)}
-          {invitations.length === 0 && <p className="py-4 text-xs text-slate-500">No invitations created yet.</p>}
+          {visibleInvitations.map((invitation) => <div key={invitation.id} className="flex flex-wrap items-center gap-3 py-3"><div className="min-w-0 flex-1"><p className="truncate text-sm font-medium text-slate-800">{invitation.email}</p><p className="text-xs text-slate-500">{invitation.role} · expires {new Date(invitation.expires_at).toLocaleDateString()}</p></div><span className={`rounded-full px-2.5 py-1 text-xs font-medium capitalize ${invitation.status === "pending" ? "bg-amber-50 text-amber-700" : invitation.status === "accepted" ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-600"}`}>{invitation.status}</span>{invitation.status === "pending" && <button type="button" disabled={inviteBusy} onClick={() => void revokeInvitation(invitation)} className="text-xs font-semibold text-rose-600">Revoke</button>}</div>)}
+          {invitationsWorkspaceId === workspaceId && visibleInvitations.length === 0 && <p className="py-4 text-xs text-slate-500">No invitations created yet.</p>}
         </div></div>
       </section>}
       <section className="mt-7 grid gap-6 lg:grid-cols-[1fr_1.4fr]">
