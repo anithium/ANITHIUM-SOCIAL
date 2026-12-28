@@ -24,6 +24,12 @@ from app.services.instagram_token_health import inspect_instagram_token, refresh
 
 logger = logging.getLogger(__name__)
 
+def publishing_retry_delay_seconds(attempts: int) -> int:
+    """Return bounded exponential backoff for a definite provider rejection."""
+    if attempts < 1:
+        raise ValueError("attempts must be at least 1")
+    return min(60 * (2 ** (attempts - 1)), 900)
+
 # ARQ jobs time out after 600 seconds. Keep the Redis lease slightly longer so
 # a second worker cannot start the same sync while the first is still running.
 WORKER_SYNC_LOCK_TIMEOUT_SECONDS = 660
@@ -156,23 +162,48 @@ async def process_scheduled_posts(ctx: dict[str, Any]) -> dict[str, int]:
                     await db.rollback()
                     current_job = await db.get(PublishingJob, job_id)
                     if current_job is not None:
-                        current_job.status = (
-                            "failed" if exc.status_code < 500 else "unknown"
+                        retry_scheduled = (
+                            exc.status_code == 429
+                            and current_job.attempts < current_job.max_attempts
                         )
-                        current_job.last_error = str(exc.detail)[:2000]
-                        current_job.finished_at = datetime.now(timezone.utc)
+                        now = datetime.now(timezone.utc)
+                        if retry_scheduled:
+                            retry_delay = publishing_retry_delay_seconds(current_job.attempts)
+                            current_job.status = "scheduled"
+                            current_job.scheduled_at = now + timedelta(seconds=retry_delay)
+                            current_job.started_at = None
+                            current_job.finished_at = None
+                            current_job.last_error = str(exc.detail)[:2000]
+                            current_post = await db.get(Post, post_id)
+                            current_variant = await db.get(PostVariant, variant.id)
+                            if current_post is not None:
+                                current_post.status = "scheduled"
+                            if current_variant is not None:
+                                current_variant.status = "scheduled"
+                            notification_type = "retry_scheduled"
+                            notification_title = "Publishing retry scheduled"
+                            notification_message = f"Instagram rejected the request due to rate limiting. We will retry in {retry_delay} seconds."
+                        else:
+                            current_job.status = (
+                                "failed" if exc.status_code < 500 else "unknown"
+                            )
+                            current_job.finished_at = now
+                            current_job.last_error = str(exc.detail)[:2000]
+                            notification_type = current_job.status
+                            notification_title = (
+                                "Publishing needs attention"
+                                if current_job.status == "unknown"
+                                else "Post publishing failed"
+                            )
+                            notification_message = str(exc.detail)[:500]
                         db.add(
                             Notification(
                                 user_id=user_id,
                                 workspace_id=workspace_id,
                                 post_id=post_id,
-                                event_type=current_job.status,
-                                title=(
-                                    "Publishing needs attention"
-                                    if current_job.status == "unknown"
-                                    else "Post publishing failed"
-                                ),
-                                message=str(exc.detail)[:500],
+                                event_type=notification_type,
+                                title=notification_title,
+                                message=notification_message,
                             )
                         )
                         await db.commit()
