@@ -52,4 +52,4 @@ def test_public_platform_catalogue_contains_no_credentials() -> None:
     assert all("access_token" not in item for item in payload)
     assert all("client_secret" not in item for item in payload)
     assert payload[0]["status"] == "available"
-    assert payload[1]["status"] == "planned"
+    assert payload[1]["status"] == "setup"
