@@ -3,7 +3,18 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from app.worker import WORKER_JOB_STATE_TTL_SECONDS, stale_job_cutoff, track_worker_job
+from app.worker import (
+    PUBLISHING_BATCH_SIZE,
+    PUBLISHING_CONCURRENCY,
+    WORKER_JOB_STATE_TTL_SECONDS,
+    stale_job_cutoff,
+    track_worker_job,
+)
+
+
+def test_publishing_claim_batch_never_exceeds_worker_concurrency() -> None:
+    assert PUBLISHING_BATCH_SIZE == PUBLISHING_CONCURRENCY
+    assert PUBLISHING_BATCH_SIZE == 2
 
 
 def test_stale_job_cutoff_uses_twenty_minute_utc_window() -> None:
