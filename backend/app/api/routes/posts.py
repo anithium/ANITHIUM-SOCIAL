@@ -675,7 +675,7 @@ async def publish_post_now(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, object]:
-    """Publish one JPEG image or MP4 Reel to a connected Instagram professional account."""
+    """Publish one supported post to a connected Instagram account or Facebook Page."""
     await require_workspace_role(workspace_id, user, db, {"owner", "editor"})
     post = await get_workspace_post(workspace_id, post_id, db, for_update=True)
     if post.status not in {"draft", "scheduled"}:
