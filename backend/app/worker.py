@@ -225,7 +225,7 @@ async def sync_instagram_token_health(ctx: dict[str, Any]) -> dict[str, int]:
         result = await db.execute(
             select(SocialAccount)
             .where(SocialAccount.platform == "instagram", SocialAccount.status == "active")
-            .order_by(SocialAccount.last_token_checked_at.asc().nullsfirst())
+            .order_by(SocialAccount.last_token_check_attempted_at.asc().nullsfirst(), SocialAccount.id.asc())
             .limit(100)
         )
         accounts = result.scalars().all()
@@ -336,6 +336,14 @@ async def sync_instagram_token_health(ctx: dict[str, Any]) -> dict[str, int]:
                 await db.rollback()
                 failed += 1
                 logger.exception("Instagram token inspection failed for account %s", account_id)
+
+            # Track every attempt separately from the last successful inspection.
+            # Transient provider errors therefore cannot starve later accounts.
+            async with SessionFactory() as checkpoint_db:
+                checkpoint = await checkpoint_db.get(SocialAccount, account_id)
+                if checkpoint is not None:
+                    checkpoint.last_token_check_attempted_at = datetime.now(timezone.utc)
+                    await checkpoint_db.commit()
     return {"checked": checked, "reconnect_required": reconnect_required, "failed": failed}
 
 
