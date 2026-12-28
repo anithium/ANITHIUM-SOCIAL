@@ -54,6 +54,7 @@ class SocialAccount(TimestampMixin, Base):
     refresh_token_encrypted: Mapped[str | None] = mapped_column(Text)
     token_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     token_data_access_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    token_type: Mapped[str | None] = mapped_column(String(40))
     last_token_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     scopes: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
     status: Mapped[str] = mapped_column(String(30), default="active", nullable=False)
