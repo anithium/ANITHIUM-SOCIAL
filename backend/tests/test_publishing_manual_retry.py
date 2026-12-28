@@ -1,11 +1,12 @@
 import asyncio
 from datetime import datetime, timezone
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
 from fastapi import HTTPException
+from sqlalchemy.dialects import postgresql
 
 from app.api.routes import posts
 
@@ -56,8 +57,10 @@ class FakeDB:
         self.committed = False
         self.added = []
         self.calls = 0
+        self.statements = []
 
-    async def execute(self, _statement):
+    async def execute(self, statement):
+        self.statements.append(statement)
         self.calls += 1
         if self.calls == 1:
             return FakeResult(scalar=self.post_id)
@@ -79,6 +82,13 @@ class FakeDB:
         return None
 
 
+def assert_post_then_job_lock_order(db):
+    post_lock = str(db.statements[0].compile(dialect=postgresql.dialect()))
+    job_lock = str(db.statements[1].compile(dialect=postgresql.dialect()))
+    assert "FOR UPDATE OF posts" in post_lock
+    assert "FOR UPDATE OF publishing_jobs" in job_lock
+
+
 @pytest.mark.parametrize(
     ("job_status", "post_status", "variant_status"),
     [
@@ -98,47 +108,40 @@ def test_manual_retry_rejects_non_definite_failure(
         variant_status=variant_status,
     )
     monkeypatch.setattr(posts, "require_workspace_role", AsyncMock())
-
     with pytest.raises(HTTPException) as exc:
         asyncio.run(
             posts.retry_failed_publishing_job(
-                db.workspace_id, db.job_id,
-                SimpleNamespace(id=db.user_id), db,
+                db.workspace_id, db.job_id, SimpleNamespace(id=db.user_id), db,
             )
         )
-
     assert exc.value.status_code == 409
     assert not db.committed
+    assert_post_then_job_lock_order(db)
 
 
 def test_manual_retry_rejects_when_another_job_is_active(monkeypatch):
     db = FakeDB(active_job=uuid4())
     monkeypatch.setattr(posts, "require_workspace_role", AsyncMock())
-
     with pytest.raises(HTTPException) as exc:
         asyncio.run(
             posts.retry_failed_publishing_job(
-                db.workspace_id, db.job_id,
-                SimpleNamespace(id=db.user_id), db,
+                db.workspace_id, db.job_id, SimpleNamespace(id=db.user_id), db,
             )
         )
-
     assert exc.value.status_code == 409
     assert "already active" in exc.value.detail
     assert not db.committed
+    assert_post_then_job_lock_order(db)
 
 
 def test_manual_retry_resets_only_a_confirmed_failed_job(monkeypatch):
     db = FakeDB()
     monkeypatch.setattr(posts, "require_workspace_role", AsyncMock())
-
     result = asyncio.run(
         posts.retry_failed_publishing_job(
-            db.workspace_id, db.job_id,
-            SimpleNamespace(id=db.user_id), db,
+            db.workspace_id, db.job_id, SimpleNamespace(id=db.user_id), db,
         )
     )
-
     assert result["status"] == "scheduled"
     assert db.job.status == "scheduled"
     assert db.post.status == "scheduled"
@@ -151,3 +154,4 @@ def test_manual_retry_resets_only_a_confirmed_failed_job(monkeypatch):
     assert db.job.scheduled_at <= datetime.now(timezone.utc)
     assert db.committed
     assert len(db.added) == 1
+    assert_post_then_job_lock_order(db)
