@@ -213,12 +213,7 @@ export default function AnalyticsPage() {
 
   useEffect(() => {
     if (!workspaceId || !selectedAccountId) return;
-    if (selectedPlatform !== "instagram") {
-      setHistorical(null);
-      setHistoricalError("");
-      setHistoricalLoadedFor(selectedAccountId);
-      return;
-    }
+    if (selectedPlatform !== "instagram") return;
     let active = true;
     const params = new URLSearchParams({ period: "day" });
     if (since) params.set("since", since);
