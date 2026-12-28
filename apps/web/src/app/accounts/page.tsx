@@ -8,7 +8,7 @@ import type { Workspace } from "@/lib/api";
 type PlatformDefinition = {
   key: string;
   name: string;
-  status: "available" | "planned";
+  status: "available" | "setup" | "planned";
   account_targets: string[];
   publishing_formats: string[];
   supports_scheduling: boolean;
@@ -73,20 +73,28 @@ export default function AccountsPage() {
     return () => { active = false; };
   }, [workspaceId]);
 
-  async function connectInstagram() {
+  async function connectPlatform(platform: "instagram" | "facebook") {
     if (!workspaceId) return;
     setConnecting(true);
     setError("");
     setNotice("");
     try {
       const result = await apiRequest<{ authorization_url: string }>(
-        "/integrations/instagram/connect?workspace_id=" + encodeURIComponent(workspaceId),
+        "/integrations/" + platform + "/connect?workspace_id=" + encodeURIComponent(workspaceId),
       );
       window.location.assign(result.authorization_url);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Unable to start Instagram authorization.");
+      setError(err instanceof Error ? err.message : "Unable to start platform authorization.");
       setConnecting(false);
     }
+  }
+
+  async function connectInstagram() {
+    return connectPlatform("instagram");
+  }
+
+  async function connectFacebook() {
+    return connectPlatform("facebook");
   }
 
   async function disconnectAccount(account: ConnectedAccount) {
@@ -149,7 +157,7 @@ export default function AccountsPage() {
                 <div className="flex items-center justify-between gap-2">
                   <h3 className="font-semibold text-slate-900">{platform.name}</h3>
                   <span className={platform.status === "available" ? "rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700" : "rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-500"}>
-                    {platform.status === "available" ? "Available" : "Coming soon"}
+                    {platform.status === "available" ? "Available" : platform.status === "setup" ? "Publishing beta" : "Coming soon"}
                   </span>
                 </div>
                 <p className="mt-2 min-h-10 text-xs leading-5 text-slate-500">{platform.notes}</p>
@@ -157,6 +165,10 @@ export default function AccountsPage() {
                 {platform.key === "instagram" && platform.status === "available" ? (
                   <button type="button" onClick={connectInstagram} disabled={!workspaceId || connecting} className="mt-4 rounded-xl bg-gradient-to-r from-fuchsia-600 to-orange-500 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50">
                     {connecting ? "Redirecting…" : "Connect Instagram"}
+                  </button>
+                ) : platform.key === "facebook" && platform.status === "setup" ? (
+                  <button type="button" onClick={connectFacebook} disabled={!workspaceId || connecting} className="mt-4 rounded-xl bg-[#1877F2] px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50">
+                    {connecting ? "Redirecting…" : "Connect Facebook Page"}
                   </button>
                 ) : (
                   <button type="button" disabled className="mt-4 cursor-not-allowed rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-sm font-semibold text-slate-400">
