@@ -13,6 +13,7 @@ type ConnectedAccount = {
   status: string;
   token_expires_at: string | null;
   token_data_access_expires_at: string | null;
+  token_type: string | null;
   last_token_checked_at: string | null;
   scopes: string[];
   created_at: string;
@@ -85,7 +86,7 @@ export default function AccountsPage() {
       );
       setAccounts((current) => current.map((item) =>
         item.id === account.id
-          ? { ...item, status: "disconnected", token_expires_at: null, token_data_access_expires_at: null }
+          ? { ...item, status: "disconnected", token_expires_at: null, token_data_access_expires_at: null, token_type: null, last_token_checked_at: null }
           : item,
       ));
       setNotice(account.account_name + " has been disconnected. Publishing history was preserved.");
@@ -151,6 +152,7 @@ export default function AccountsPage() {
                   <div>
                     <p className="text-sm font-semibold text-slate-800">{account.account_name}</p>
                     <p className="mt-1 text-xs capitalize text-slate-500">{account.platform} · {account.status.replaceAll("_", " ")}</p>
+                    {account.token_expires_at && account.status === "active" && <p className="mt-1 text-[11px] text-slate-400">Token expires: {new Date(account.token_expires_at).toLocaleDateString()}</p>}
                     {account.last_token_checked_at && <p className="mt-1 text-[11px] text-slate-400">Last checked: {new Date(account.last_token_checked_at).toLocaleString()}</p>}
                   </div>
                   <div className="flex items-center gap-3">
