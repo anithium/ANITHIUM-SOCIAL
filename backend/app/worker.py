@@ -85,6 +85,12 @@ def append_publishing_attempt_event(
 # a second worker cannot start the same sync while the first is still running.
 WORKER_SYNC_LOCK_TIMEOUT_SECONDS = 660
 
+# Claim only the jobs that can begin immediately. Claiming a larger batch than
+# the concurrency limit leaves jobs marked processing while they wait in memory;
+# an ARQ timeout could then turn jobs that never reached Meta into stale/unknown.
+PUBLISHING_CONCURRENCY = 2
+PUBLISHING_BATCH_SIZE = PUBLISHING_CONCURRENCY
+
 
 def redis_singleton_job(lock_name: str):
     """Prevent the same maintenance job from running concurrently across workers."""
@@ -256,7 +262,7 @@ async def process_scheduled_posts(ctx: dict[str, Any]) -> dict[str, int]:
                 Post.status == "scheduled",
             )
             .order_by(PublishingJob.scheduled_at.asc())
-            .limit(10)
+            .limit(PUBLISHING_BATCH_SIZE)
             .with_for_update(skip_locked=True, of=PublishingJob)
         )
         due_jobs = result.scalars().all()
@@ -273,7 +279,7 @@ async def process_scheduled_posts(ctx: dict[str, Any]) -> dict[str, int]:
 
     # Keep this deliberately small: video processing can take minutes and Meta
     # may rate-limit publishing. Each task owns its own AsyncSession.
-    semaphore = asyncio.Semaphore(2)
+    semaphore = asyncio.Semaphore(PUBLISHING_CONCURRENCY)
 
     async def publish_claimed_job(job_id: Any) -> bool:
         async with semaphore:
