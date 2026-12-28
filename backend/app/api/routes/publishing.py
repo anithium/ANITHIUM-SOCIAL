@@ -77,13 +77,26 @@ async def publishing_queue_health(
         if status not in known_statuses
     )
 
+    worker_job_names = (
+        "publishing",
+        "stale-job-recovery",
+        "instagram-insights",
+        "instagram-token-health",
+    )
     try:
         worker_last_seen_at = await redis_client.get(
             "anithium-social:worker:heartbeat"
         )
+        worker_jobs = {
+            name: await redis_client.hgetall(
+                f"anithium-social:worker:job:{name}"
+            )
+            for name in worker_job_names
+        }
     except RedisError:
         worker_last_seen_at = None
         worker_status = "unavailable"
+        worker_jobs = {name: {} for name in worker_job_names}
     else:
         worker_status = "healthy" if worker_last_seen_at else "unavailable"
 
@@ -98,5 +111,6 @@ async def publishing_queue_health(
         "worker": {
             "status": worker_status,
             "last_seen_at": worker_last_seen_at,
+            "jobs": worker_jobs,
         },
     }
