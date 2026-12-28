@@ -68,11 +68,16 @@ export default function TeamPage() {
   useEffect(() => {
     let active = true;
     if (workspaceId && isOwner) {
+      setInvitations([]);
+      setInviteLink("");
       apiRequest<Invitation[]>("/workspaces/" + workspaceId + "/invitations").then((data) => {
         if (active) setInvitations(data);
       }).catch((err) => {
         if (active) setError(err instanceof Error ? err.message : "Unable to load invitations.");
       });
+    } else {
+      setInvitations([]);
+      setInviteLink("");
     }
     return () => { active = false; };
   }, [workspaceId, isOwner]);
@@ -175,6 +180,7 @@ export default function TeamPage() {
   }
 
   if (loading) return <main className="min-h-screen grid place-items-center text-sm text-slate-500">Loading team…</main>;
+  if (workspaces.length === 0) return <main className="min-h-screen grid place-items-center p-5 text-center"><div><h1 className="text-xl font-semibold text-slate-900">No workspace yet</h1><p className="mt-2 text-sm text-slate-500">Create a workspace before managing its team.</p><Link href="/" className="mt-4 inline-flex text-sm font-semibold text-violet-600">Back to dashboard</Link></div></main>;
 
   return <main className="min-h-screen bg-[var(--background)] p-5 md:p-10">
     <div className="mx-auto max-w-5xl">
@@ -192,7 +198,7 @@ export default function TeamPage() {
           <label className="flex items-center gap-3 text-sm font-medium text-slate-700"><span>{approvalRequired ? "Enabled" : "Disabled"}</span><input aria-label="Require approval before publishing" type="checkbox" checked={approvalRequired} disabled={approvalSettingsBusy || !isOwner} onChange={(event) => void updateApprovalRequirement(event.target.checked)} className="size-5 accent-violet-600" /></label>
         </div>
       </section>
-      <section className="mt-7 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+      {isOwner && <section className="mt-7 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
         <div><h2 className="font-semibold text-slate-900">Invite a teammate</h2><p className="mt-1 text-xs leading-5 text-slate-500">Create a secure, single-use invitation link. The recipient must sign in with the invited email address. Links expire after 7 days.</p></div>
         <form onSubmit={createInvitation} className="mt-4 grid gap-3 md:grid-cols-[1fr_180px_auto]">
           <input aria-label="Invitee email" type="email" required maxLength={320} value={inviteEmail} onChange={(event) => setInviteEmail(event.target.value)} placeholder="teammate@example.com" className="h-11 rounded-lg border border-slate-200 px-3 text-sm" />
@@ -204,11 +210,11 @@ export default function TeamPage() {
           {invitations.map((invitation) => <div key={invitation.id} className="flex flex-wrap items-center gap-3 py-3"><div className="min-w-0 flex-1"><p className="truncate text-sm font-medium text-slate-800">{invitation.email}</p><p className="text-xs text-slate-500">{invitation.role} · expires {new Date(invitation.expires_at).toLocaleDateString()}</p></div><span className={`rounded-full px-2.5 py-1 text-xs font-medium capitalize ${invitation.status === "pending" ? "bg-amber-50 text-amber-700" : invitation.status === "accepted" ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-600"}`}>{invitation.status}</span>{invitation.status === "pending" && <button type="button" disabled={inviteBusy} onClick={() => void revokeInvitation(invitation)} className="text-xs font-semibold text-rose-600">Revoke</button>}</div>)}
           {invitations.length === 0 && <p className="py-4 text-xs text-slate-500">No invitations created yet.</p>}
         </div></div>
-      </section>
+      </section>}
       <section className="mt-7 grid gap-6 lg:grid-cols-[1fr_1.4fr]">
-        <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-          <h2 className="font-semibold">Add a team member</h2>
-          <p className="mt-1 text-xs leading-5 text-slate-500">The person must already have an Anithium Social account. Invitations by email will be added later.</p>
+        {isOwner && <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+          <h2 className="font-semibold">Add an existing user</h2>
+          <p className="mt-1 text-xs leading-5 text-slate-500">Add someone who already has an Anithium Social account. Use the invitation link above for new teammates.</p>
           <form onSubmit={addMember} className="mt-5 grid gap-4">
             <label className="grid gap-2 text-sm font-medium">Account email
               <input type="email" required maxLength={320} value={email} onChange={(event) => setEmail(event.target.value)} placeholder="teammate@example.com" className="h-11 rounded-lg border border-slate-200 px-3 text-sm outline-none focus:border-violet-500" />
@@ -221,7 +227,7 @@ export default function TeamPage() {
           <div className="mt-5 rounded-lg bg-slate-50 p-3 text-xs leading-5 text-slate-600"><strong>Roles:</strong> Owner manages the workspace. Approver reviews content. Editor prepares content. Viewer has read access.</div>
         </div>
         <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-          <div className="flex items-center justify-between"><div><h2 className="font-semibold">Workspace members</h2><p className="mt-1 text-xs text-slate-500">{members.length} member{members.length === 1 ? "" : "s"}</p></div><button type="button" onClick={() => void loadMembers(workspaceId)} className="text-xs font-semibold text-violet-600">Refresh</button></div>
+          <div className="flex items-center justify-between"><div><h2 className="font-semibold">Workspace members</h2><p className="mt-1 text-xs text-slate-500">{members.length} member{members.length === 1 ? "" : "s"}</p></div><button type="button" disabled={busy || !workspaceId} onClick={() => void loadMembers(workspaceId)} className="text-xs font-semibold text-violet-600 disabled:opacity-50">Refresh</button></div>
           <div className="mt-5 divide-y divide-slate-100">
             {members.map((member) => <div key={member.id} className="flex flex-wrap items-center gap-3 py-4">
               <div className="grid size-10 shrink-0 place-items-center rounded-full bg-violet-100 font-semibold text-violet-700">{(member.full_name || member.email).slice(0, 1).toUpperCase()}</div>
