@@ -24,3 +24,39 @@ def test_post_create_rejects_unknown_timezone() -> None:
 def test_post_caption_is_limited_to_twenty_thousand_characters() -> None:
     with pytest.raises(ValidationError):
         PostUpdateRequest(caption="x" * 20_001)
+
+
+@pytest.mark.asyncio
+async def test_claim_post_for_publishing_returns_true_when_atomic_update_claims_row() -> None:
+    from unittest.mock import AsyncMock, Mock
+    from uuid import uuid4
+
+    from app.api.routes.posts import claim_post_for_publishing
+
+    result = Mock()
+    result.scalar_one_or_none.return_value = uuid4()
+    db = Mock()
+    db.execute = AsyncMock(return_value=result)
+
+    claimed = await claim_post_for_publishing(uuid4(), uuid4(), db)
+
+    assert claimed is True
+    db.execute.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_claim_post_for_publishing_returns_false_when_another_request_won() -> None:
+    from unittest.mock import AsyncMock, Mock
+    from uuid import uuid4
+
+    from app.api.routes.posts import claim_post_for_publishing
+
+    result = Mock()
+    result.scalar_one_or_none.return_value = None
+    db = Mock()
+    db.execute = AsyncMock(return_value=result)
+
+    claimed = await claim_post_for_publishing(uuid4(), uuid4(), db)
+
+    assert claimed is False
+    db.execute.assert_awaited_once()
