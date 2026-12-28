@@ -21,7 +21,12 @@ router = APIRouter(prefix="/workspaces/{workspace_id}/posts", tags=["posts"])
 
 async def _meta_response_json(response: httpx.Response, operation: str) -> dict[str, object]:
     if response.status_code == 429:
-        raise HTTPException(status_code=429, detail=f"Meta rate limit reached during {operation}. The request was rejected; it can be retried safely.")
+        retry_after = response.headers.get("Retry-After")
+        raise HTTPException(
+            status_code=429,
+            detail=f"Meta rate limit reached during {operation}. The request was rejected; it can be retried safely.",
+            headers={"Retry-After": retry_after} if retry_after else None,
+        )
 
     try:
         payload = response.json()
@@ -41,7 +46,12 @@ async def _meta_response_json(response: httpx.Response, operation: str) -> dict[
 
     error = payload.get("error")
     if response.status_code == 429:
-        raise HTTPException(status_code=429, detail=f"Meta rate limit reached during {operation}. The request was rejected; it can be retried safely.")
+        retry_after = response.headers.get("Retry-After")
+        raise HTTPException(
+            status_code=429,
+            detail=f"Meta rate limit reached during {operation}. The request was rejected; it can be retried safely.",
+            headers={"Retry-After": retry_after} if retry_after else None,
+        )
 
     if response.is_error or isinstance(error, dict):
         if isinstance(error, dict):
