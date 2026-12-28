@@ -422,6 +422,7 @@ async def process_scheduled_posts(ctx: dict[str, Any]) -> dict[str, int]:
                             )
                         )
                         await db.commit()
+                        return outcome == "published"
                     return False
 
     results = await asyncio.gather(
