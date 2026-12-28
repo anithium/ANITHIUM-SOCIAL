@@ -38,6 +38,7 @@ export default function Home() {
   const [unreadCount, setUnreadCount] = useState(0);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [notificationBusy, setNotificationBusy] = useState(false);
+  const [notificationError, setNotificationError] = useState("");
   const [dashboardStats, setDashboardStats] = useState<DashboardAnalytics | null>(null);
   const [connectedChannels, setConnectedChannels] = useState(0);
   const [pendingApprovals, setPendingApprovals] = useState(0);
@@ -115,21 +116,29 @@ export default function Home() {
 
   async function markNotificationRead(id: string) {
     if (!activeWorkspaceId) return;
+    const target = notifications.find((item) => item.id === id);
+    if (!target || target.read_at) return;
     setNotificationBusy(true);
+    setNotificationError("");
     try {
       await apiRequest(`/workspaces/${activeWorkspaceId}/notifications/${id}/read`, { method: "POST" });
       setNotifications((items) => items.map((item) => item.id === id ? { ...item, read_at: new Date().toISOString() } : item));
       setUnreadCount((count) => Math.max(0, count - 1));
+    } catch (error) {
+      setNotificationError(error instanceof Error ? error.message : "Unable to mark notification as read.");
     } finally { setNotificationBusy(false); }
   }
 
   async function markAllNotificationsRead() {
     if (!activeWorkspaceId || unreadCount === 0) return;
     setNotificationBusy(true);
+    setNotificationError("");
     try {
       await apiRequest(`/workspaces/${activeWorkspaceId}/notifications/read-all`, { method: "POST" });
       setNotifications((items) => items.map((item) => ({ ...item, read_at: item.read_at || new Date().toISOString() })));
       setUnreadCount(0);
+    } catch (error) {
+      setNotificationError(error instanceof Error ? error.message : "Unable to mark notifications as read.");
     } finally { setNotificationBusy(false); }
   }
 
@@ -206,6 +215,7 @@ export default function Home() {
           <span className="status-pill">● Setup in progress</span>
           {notificationsOpen && <div className="absolute right-0 top-12 z-20 w-[min(22rem,calc(100vw-2.5rem))] rounded-xl border border-slate-200 bg-white p-3 text-slate-900 shadow-xl">
             <div className="flex items-center justify-between gap-3 border-b border-slate-100 pb-3"><p className="font-semibold">Notifications</p><button type="button" className="text-xs font-semibold text-violet-600 disabled:opacity-40" disabled={notificationBusy || unreadCount === 0} onClick={() => void markAllNotificationsRead()}>Mark all read</button></div>
+            {notificationError && <p role="alert" className="mt-2 rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700">{notificationError}</p>}
             <div className="max-h-80 overflow-y-auto">
               {notifications.length === 0 ? <p className="py-6 text-center text-sm text-slate-500">No notifications yet.</p> : notifications.map((item) => <button key={item.id} type="button" disabled={notificationBusy || Boolean(item.read_at)} onClick={() => void markNotificationRead(item.id)} className={`block w-full rounded-lg px-3 py-3 text-left hover:bg-slate-50 ${item.read_at ? "opacity-60" : "bg-violet-50/60"}`}>
                 <span className="flex items-center justify-between gap-2 text-sm font-semibold">{item.title}{!item.read_at && <span className="size-2 rounded-full bg-violet-600" />}</span>
