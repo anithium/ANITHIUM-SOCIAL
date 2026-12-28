@@ -35,6 +35,10 @@ class Settings(BaseSettings):
     meta_login_config_id: str = ""
     meta_graph_api_version: str = "v27.0"
 
+    linkedin_client_id: str = ""
+    linkedin_client_secret: str = ""
+    linkedin_redirect_uri: str = "http://localhost:8001/api/v1/integrations/linkedin/callback"
+
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
     @model_validator(mode="after")
