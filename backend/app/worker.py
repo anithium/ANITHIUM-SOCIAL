@@ -382,25 +382,43 @@ async def process_scheduled_posts(ctx: dict[str, Any]) -> dict[str, int]:
                 except Exception:
                     await db.rollback()
                     logger.exception("Unexpected publishing worker error for job %s", job_id)
-                    current_job = await db.get(PublishingJob, job_id)
-                    if current_job is not None:
-                        current_job.status = "unknown"
-                        current_job.last_error = (
-                            "Unexpected worker error; verify Instagram before retrying."
+                    recovery_result = await db.execute(
+                        select(PublishingJob, PostVariant, Post)
+                        .join(PostVariant, PostVariant.id == PublishingJob.post_variant_id)
+                        .join(Post, Post.id == PostVariant.post_id)
+                        .where(PublishingJob.id == job_id)
+                    )
+                    recovery_row = recovery_result.one_or_none()
+                    if recovery_row is not None:
+                        current_job, current_variant, current_post = recovery_row
+                        outcome = reconcile_stale_publishing_job(
+                            current_job,
+                            current_variant,
+                            current_post,
+                            now=datetime.now(timezone.utc),
                         )
-                        current_job.finished_at = datetime.now(timezone.utc)
-                        append_publishing_attempt_event(current_job, "unknown", occurred_at=current_job.finished_at)
+                        if outcome == "published":
+                            notification_type = "published"
+                            notification_title = "Post published"
+                            notification_message = (
+                                "Instagram publishing was confirmed, but the worker "
+                                "encountered an error while finalizing its job record."
+                            )
+                        else:
+                            notification_type = "unknown"
+                            notification_title = "Publishing needs attention"
+                            notification_message = (
+                                "An unexpected worker error occurred. "
+                                "Check Instagram before retrying."
+                            )
                         db.add(
                             Notification(
                                 user_id=user_id,
                                 workspace_id=workspace_id,
                                 post_id=post_id,
-                                event_type="unknown",
-                                title="Publishing needs attention",
-                                message=(
-                                    "An unexpected worker error occurred. "
-                                    "Check Instagram before retrying."
-                                ),
+                                event_type=notification_type,
+                                title=notification_title,
+                                message=notification_message,
                             )
                         )
                         await db.commit()
