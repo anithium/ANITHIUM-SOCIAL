@@ -196,7 +196,7 @@ class Notification(TimestampMixin, Base):
     __tablename__ = "notifications"
     __table_args__ = (
         Index("ix_notifications_user_workspace_created", "user_id", "workspace_id", "created_at"),
-        Index("ix_notifications_user_unread", "user_id", "read_at"),
+        Index("ix_notifications_user_workspace_unread", "user_id", "workspace_id", "read_at"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
