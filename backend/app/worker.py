@@ -19,7 +19,7 @@ from app.services.instagram_insights import (
     profile_snapshot_rows,
 )
 from app.db.session import SessionFactory
-from app.services.instagram_token_health import inspect_instagram_token, token_requires_reauthorization
+from app.services.instagram_token_health import inspect_instagram_token, refresh_expiring_system_user_token, token_requires_reauthorization
 
 logger = logging.getLogger(__name__)
 
@@ -232,10 +232,18 @@ async def sync_instagram_token_health(ctx: dict[str, Any]) -> dict[str, int]:
         for account in accounts:
             account_id = account.id
             try:
-                metadata = await inspect_instagram_token(account)
                 now = datetime.now(timezone.utc)
+                refreshed = await refresh_expiring_system_user_token(account, now=now)
+                if refreshed is not None:
+                    encrypted_token, refresh_metadata = refreshed
+                    account.access_token_encrypted = encrypted_token
+                    metadata = refresh_metadata
+                    logger.info("Refreshed Instagram system-user token for account %s", account_id)
+                else:
+                    metadata = await inspect_instagram_token(account)
                 account.token_expires_at = metadata.get("expires_at")
                 account.token_data_access_expires_at = metadata.get("data_access_expires_at")
+                account.token_type = metadata.get("token_type") or account.token_type
                 account.last_token_checked_at = now
                 if metadata.get("scopes") is not None:
                     account.scopes = metadata["scopes"]
@@ -251,6 +259,31 @@ async def sync_instagram_token_health(ctx: dict[str, Any]) -> dict[str, int]:
                             message=f"{account.account_name} authorization is expired or no longer valid. Reconnect it before publishing.",
                         ))
                     reconnect_required += 1
+                    pending = await db.execute(
+                        select(PublishingJob, PostVariant, Post)
+                        .join(PostVariant, PostVariant.id == PublishingJob.post_variant_id)
+                        .join(Post, Post.id == PostVariant.post_id)
+                        .where(
+                            PostVariant.social_account_id == account_id,
+                            PublishingJob.status == "scheduled",
+                            Post.status == "scheduled",
+                        )
+                        .with_for_update(of=PublishingJob, skip_locked=True)
+                    )
+                    for job, variant, post in pending.all():
+                        job.status = "failed"
+                        job.finished_at = now
+                        job.last_error = "Instagram account authorization is invalid. Reconnect the account, then schedule the post again."
+                        post.status = "failed"
+                        variant.status = "failed"
+                        db.add(Notification(
+                            user_id=post.created_by,
+                            workspace_id=post.workspace_id,
+                            post_id=post.id,
+                            event_type="failed",
+                            title="Scheduled post needs attention",
+                            message="Instagram authorization is no longer valid. Reconnect the account and schedule this post again.",
+                        ))
                 checked += 1
                 await db.commit()
             except HTTPException as exc:
