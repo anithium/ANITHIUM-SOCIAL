@@ -99,6 +99,23 @@ def invalidate_post_approval(post: Post) -> bool:
     return True
 
 
+async def claim_post_for_publishing(
+    workspace_id: UUID, post_id: UUID, db: AsyncSession
+) -> bool:
+    """Atomically transition one publishable post so only one request can claim it."""
+    result = await db.execute(
+        update(Post)
+        .where(
+            Post.id == post_id,
+            Post.workspace_id == workspace_id,
+            Post.status.in_({"draft", "scheduled"}),
+        )
+        .values(status="publishing")
+        .returning(Post.id)
+    )
+    return result.scalar_one_or_none() is not None
+
+
 @router.post("/{post_id}/submit-for-approval")
 async def submit_post_for_approval(
     workspace_id: UUID, post_id: UUID,
@@ -666,18 +683,7 @@ async def publish_post_now(
     # Atomically claim the post. A conditional UPDATE is the concurrency
     # boundary: only one manual request/worker can move draft or scheduled
     # into publishing, even if both loaded the post before either committed.
-    claim_result = await db.execute(
-        update(Post)
-        .where(
-            Post.id == post_id,
-            Post.workspace_id == workspace_id,
-            Post.status.in_({"draft", "scheduled"}),
-        )
-        .values(status="publishing")
-        .returning(Post.id)
-    )
-    claimed_post_id = claim_result.scalar_one_or_none()
-    if claimed_post_id is None:
+    if not await claim_post_for_publishing(workspace_id, post_id, db):
         await db.rollback()
         raise HTTPException(
             status_code=409,
