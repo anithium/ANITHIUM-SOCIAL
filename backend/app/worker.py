@@ -330,7 +330,12 @@ async def sync_instagram_insights(ctx: dict[str, Any]) -> dict[str, int]:
     }
 
 class WorkerSettings:
-    functions = [worker_health_check, process_scheduled_posts, sync_instagram_insights]
+    functions = [
+        worker_health_check,
+        process_scheduled_posts,
+        recover_stale_publishing_jobs,
+        sync_instagram_insights,
+    ]
     cron_jobs = [
         cron(process_scheduled_posts, minute=set(range(60)), run_at_startup=True),
         cron(recover_stale_publishing_jobs, minute=set(range(60))),
