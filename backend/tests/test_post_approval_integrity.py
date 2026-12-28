@@ -67,3 +67,33 @@ def test_publish_requires_approval_when_workspace_policy_is_enabled(required, st
     from app.api.routes.posts import post_approval_allows_publish
 
     assert post_approval_allows_publish(required, status) is expected
+
+@pytest.mark.asyncio
+async def test_workspace_post_lookup_locks_row_for_state_transitions() -> None:
+    from uuid import uuid4
+
+    from sqlalchemy.dialects import postgresql
+
+    from app.api.routes.posts import get_workspace_post
+
+    class FakeResult:
+        def scalar_one_or_none(self):
+            return SimpleNamespace(id=post_id)
+
+    class FakeSession:
+        statement = None
+
+        async def execute(self, statement):
+            self.statement = statement
+            return FakeResult()
+
+    workspace_id = uuid4()
+    post_id = uuid4()
+    session = FakeSession()
+
+    result = await get_workspace_post(workspace_id, post_id, session)
+    sql = str(session.statement.compile(dialect=postgresql.dialect()))
+
+    assert result.id == post_id
+    assert "FOR UPDATE" in sql
+
