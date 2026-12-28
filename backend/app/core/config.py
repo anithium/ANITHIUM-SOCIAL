@@ -38,6 +38,7 @@ class Settings(BaseSettings):
     linkedin_client_id: str = ""
     linkedin_client_secret: str = ""
     linkedin_redirect_uri: str = "http://localhost:8001/api/v1/integrations/linkedin/callback"
+    linkedin_api_version: str = "202611"
 
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
@@ -65,6 +66,8 @@ class Settings(BaseSettings):
 
         if not re.fullmatch(r"v\d+\.\d+", self.meta_graph_api_version):
             raise ValueError("META_GRAPH_API_VERSION must use the format vNN.NN")
+        if len(self.linkedin_api_version) != 6 or not self.linkedin_api_version.isdigit():
+            raise ValueError("LINKEDIN_API_VERSION must use the format YYYYMM")
         if self.meta_login_config_id and not self.meta_login_config_id.isdigit():
             raise ValueError("META_LOGIN_CONFIG_ID must contain digits only")
 
