@@ -13,7 +13,7 @@ type NotificationItem = { id: string; event_type: string; title: string; message
 type NotificationResponse = { items: NotificationItem[]; unread_count: number };
 type DashboardAnalytics = { posts: { total: number; draft: number; scheduled: number; published: number; failed: number; unknown: number; pending_approvals: number }; publishing: { total_jobs: number; published: number; failed: number; scheduled: number; unknown: number } };
 type DashboardAccount = { id: string; platform: string; status: string };
-type PublishingQueueHealth = { jobs_by_status: Record<string, number>; overdue_scheduled: number; stale_processing: number; needs_attention: number; stale_after_minutes: number; generated_at: string; worker: { status: "healthy" | "unavailable"; last_seen_at: string | null } };
+type WorkerJobState = { last_status?: string; last_started_at?: string; last_finished_at?: string; last_duration_ms?: string; last_error?: string };\ntype PublishingQueueHealth = { jobs_by_status: Record<string, number>; overdue_scheduled: number; stale_processing: number; needs_attention: number; stale_after_minutes: number; generated_at: string; worker: { status: "healthy" | "unavailable"; last_seen_at: string | null; jobs: Record<string, WorkerJobState> } };
 
 function MetricCard({ label, value, hint }: { label: string; value: string; hint: string }) {
   return <div className="metric-card">
@@ -93,10 +93,14 @@ export default function Home() {
   useEffect(() => {
     if (!activeWorkspaceId) return;
     let active = true;
-    apiRequest<PublishingQueueHealth>(`/workspaces/${activeWorkspaceId}/publishing/health`)
-      .then((data) => { if (active) { setQueueHealth(data); setQueueError(""); setQueueWorkspaceId(activeWorkspaceId); } })
-      .catch((error) => { if (active) { setQueueHealth(null); setQueueError(error instanceof Error ? error.message : "Queue health is unavailable."); setQueueWorkspaceId(activeWorkspaceId); } });
-    return () => { active = false; };
+    const loadQueueHealth = () => {
+      apiRequest<PublishingQueueHealth>(`/workspaces/${activeWorkspaceId}/publishing/health`)
+        .then((data) => { if (active) { setQueueHealth(data); setQueueError(""); setQueueWorkspaceId(activeWorkspaceId); } })
+        .catch((error) => { if (active) { setQueueHealth(null); setQueueError(error instanceof Error ? error.message : "Queue health is unavailable."); setQueueWorkspaceId(activeWorkspaceId); } });
+    };
+    loadQueueHealth();
+    const interval = window.setInterval(loadQueueHealth, 30_000);
+    return () => { active = false; window.clearInterval(interval); };
   }, [activeWorkspaceId]);
 
   useEffect(() => {
@@ -251,7 +255,34 @@ export default function Home() {
               {queueHealth.worker.status === "healthy" ? "Worker online" : "Worker unavailable"}
             </span>
           </div>
-          <p className="mt-2 text-[11px] text-[var(--muted)]">Heartbeat confirms the worker process is running; it does not guarantee that every publishing job has succeeded.</p>
+          <div className="mt-4 grid gap-3 sm:grid-cols-2">
+            {Object.entries(queueHealth.worker.jobs).map(([jobName, state]) => {
+              const labels: Record<string, string> = {
+                publishing: "Scheduled publishing",
+                "stale-job-recovery": "Stale job recovery",
+                "instagram-insights": "Instagram insights sync",
+                "instagram-token-health": "Instagram token health",
+              };
+              const status = state.last_status || "never_run";
+              const statusLabel = status === "succeeded" ? "Succeeded" : status === "failed" ? "Failed" : status === "running" ? "Running" : status === "never_run" ? "Never run" : status;
+              const statusClass = status === "succeeded" ? "bg-emerald-50 text-emerald-700" : status === "failed" ? "bg-rose-50 text-rose-700" : status === "running" ? "bg-blue-50 text-blue-700" : "bg-slate-100 text-slate-600";
+              const lastRun = state.last_finished_at || state.last_started_at;
+              return (
+                <div key={jobName} className="rounded-xl border border-slate-100 p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs font-semibold text-slate-700">{labels[jobName] || jobName}</p>
+                    <span className={`rounded-full px-2.5 py-1 text-[10px] font-semibold ${statusClass}`}>{statusLabel}</span>
+                  </div>
+                  <p className="mt-2 text-[11px] text-[var(--muted)]">
+                    {lastRun ? `Last activity ${new Date(lastRun).toLocaleString()}` : "No execution recorded yet"}
+                    {state.last_duration_ms ? ` · ${(Number(state.last_duration_ms) / 1000).toFixed(1)}s` : ""}
+                  </p>
+                  {status === "failed" && state.last_error && <p className="mt-1 text-[11px] text-rose-600">Error type: {state.last_error}</p>}
+                </div>
+              );
+            })}
+          </div>
+          <p className="mt-2 text-[11px] text-[var(--muted)]">Worker heartbeat confirms process availability. Job status shows the last recorded execution; it does not guarantee that a future scheduled run will succeed.</p>
         </> : <p className="mt-5 text-sm text-[var(--muted)]">Queue health data is not available yet.</p>}
       </section>
       <div className="mt-7 grid gap-5 xl:grid-cols-[1.5fr_1fr]">
