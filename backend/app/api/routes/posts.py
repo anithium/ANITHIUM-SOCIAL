@@ -17,6 +17,7 @@ from app.core.security import decrypt_secret
 from app.api.routes.media import create_public_media_url
 from app.schemas.posts import PostCreateRequest, PostResponse, PostUpdateRequest
 from app.services.facebook_publishing import publish_facebook_page_post
+from app.services.linkedin_publishing import publish_linkedin_member_text_post
 
 router = APIRouter(prefix="/workspaces/{workspace_id}/posts", tags=["posts"])
 
@@ -342,7 +343,7 @@ async def retry_failed_publishing_job(
         raise HTTPException(status_code=409, detail="This workspace requires the post to be approved before retrying")
     if job.status != "failed" or post.status != "failed" or variant.status != "failed":
         raise HTTPException(status_code=409, detail="Only confirmed failed jobs can be retried. Unknown publishing outcomes must be checked on the destination platform first.")
-    if account.status != "active" or account.platform not in {"instagram", "facebook"}:
+    if account.status != "active" or account.platform not in {"instagram", "facebook", "linkedin"}:
         raise HTTPException(status_code=409, detail="Reconnect a supported social account before retrying")
     active_result = await db.execute(
         select(PublishingJob.id).where(
@@ -675,7 +676,7 @@ async def publish_post_now(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, object]:
-    """Publish one supported post to a connected Instagram account or Facebook Page."""
+    """Publish one supported post to a connected social account."""
     await require_workspace_role(workspace_id, user, db, {"owner", "editor"})
     post = await get_workspace_post(workspace_id, post_id, db, for_update=True)
     if post.status not in {"draft", "scheduled"}:
@@ -703,7 +704,7 @@ async def publish_post_now(
             detail="Add exactly one active social account variant before publishing.",
         )
     variant, account = targets[0]
-    if account.platform not in {"instagram", "facebook"}:
+    if account.platform not in {"instagram", "facebook", "linkedin"}:
         raise HTTPException(status_code=422, detail="This platform is not yet supported by the publishing engine.")
 
     media_result = await db.execute(
@@ -722,12 +723,22 @@ async def publish_post_now(
         _, asset = media_items[0]
         if asset.content_type not in {"image/jpeg", "video/mp4"}:
             raise HTTPException(status_code=422, detail="Instagram supports JPEG images and MP4 videos (Reels).")
-    else:
+    elif account.platform == "facebook":
         if len(media_items) > 1:
             raise HTTPException(status_code=422, detail="Facebook Page publishing currently supports one media asset per post.")
         asset = media_items[0][1] if media_items else None
         if asset and asset.content_type not in {"image/jpeg", "image/png", "video/mp4"}:
             raise HTTPException(status_code=422, detail="Facebook Pages support JPEG/PNG images, MP4 videos, or text-only posts.")
+    else:
+        if media_items:
+            raise HTTPException(status_code=422, detail="LinkedIn member publishing currently supports text-only posts.")
+        asset = None
+        if account.token_type != "MEMBER" or "w_member_social" not in (account.scopes or []):
+            raise HTTPException(status_code=409, detail="Reconnect LinkedIn and grant the Share on LinkedIn permission before publishing.")
+        if not (variant.caption or post.caption).strip():
+            raise HTTPException(status_code=422, detail="A LinkedIn post needs text.")
+        if len(variant.caption or post.caption) > 3000:
+            raise HTTPException(status_code=422, detail="LinkedIn text posts cannot exceed 3,000 characters.")
 
     if asset is not None and not settings.public_api_base_url.startswith("https://"):
         raise HTTPException(status_code=503, detail="Public HTTPS media delivery is not configured.")
@@ -764,6 +775,14 @@ async def publish_post_now(
                     caption=variant.caption or post.caption,
                     media_url=media_url,
                     media_content_type=asset.content_type if asset is not None else None,
+                )
+            elif account.platform == "linkedin":
+                provider_post_id = await publish_linkedin_member_text_post(
+                    client,
+                    access_token=access_token,
+                    member_id=account.provider_account_id,
+                    commentary=variant.caption or post.caption,
+                    api_version=settings.linkedin_api_version,
                 )
             elif asset.content_type == "image/jpeg":
                 container_response = await client.post(
@@ -902,8 +921,8 @@ async def schedule_post(
         )
     )
     targets = variants_result.all()
-    if len(targets) != 1 or targets[0][1].platform not in {"instagram", "facebook"}:
-        raise HTTPException(status_code=422, detail="Select exactly one active Instagram or Facebook Page account before scheduling")
+    if len(targets) != 1 or targets[0][1].platform not in {"instagram", "facebook", "linkedin"}:
+        raise HTTPException(status_code=422, detail="Select exactly one active supported social account before scheduling")
 
     variant, account = targets[0]
     media_result = await db.execute(
@@ -915,10 +934,12 @@ async def schedule_post(
     if account.platform == "instagram":
         if len(media_items) != 1 or media_items[0][1].content_type not in {"image/jpeg", "video/mp4"}:
             raise HTTPException(status_code=422, detail="Instagram scheduling requires one JPEG image or MP4 video")
-    elif len(media_items) > 1 or (
+    elif account.platform == "facebook" and (len(media_items) > 1 or (
         media_items and media_items[0][1].content_type not in {"image/jpeg", "image/png", "video/mp4"}
-    ):
+    )):
         raise HTTPException(status_code=422, detail="Facebook scheduling supports text-only posts or one JPEG/PNG image or MP4 video")
+    elif account.platform == "linkedin" and media_items:
+        raise HTTPException(status_code=422, detail="LinkedIn member scheduling currently supports text-only posts")
 
     existing_result = await db.execute(
         select(PublishingJob).where(
