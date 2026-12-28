@@ -134,3 +134,39 @@ def test_cancel_scheduled_jobs_with_no_targets_does_not_query_database() -> None
     assert cancelled == []
     db.execute.assert_not_awaited()
 
+def test_commit_active_publishing_job_translates_integrity_conflict() -> None:
+    from unittest.mock import AsyncMock, Mock
+
+    from fastapi import HTTPException
+    from sqlalchemy.exc import IntegrityError
+
+    from app.api.routes.posts import commit_active_publishing_job
+
+    db = Mock()
+    db.commit = AsyncMock(
+        side_effect=IntegrityError("INSERT", {}, Exception("unique violation"))
+    )
+    db.rollback = AsyncMock()
+
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(commit_active_publishing_job(db))
+
+    assert exc.value.status_code == 409
+    assert "active publishing job" in exc.value.detail
+    db.rollback.assert_awaited_once()
+
+
+def test_commit_active_publishing_job_commits_successfully() -> None:
+    from unittest.mock import AsyncMock, Mock
+
+    from app.api.routes.posts import commit_active_publishing_job
+
+    db = Mock()
+    db.commit = AsyncMock()
+    db.rollback = AsyncMock()
+
+    asyncio.run(commit_active_publishing_job(db))
+
+    db.commit.assert_awaited_once()
+    db.rollback.assert_not_awaited()
+
