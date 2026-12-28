@@ -13,7 +13,7 @@ type NotificationItem = { id: string; event_type: string; title: string; message
 type NotificationResponse = { items: NotificationItem[]; unread_count: number };
 type DashboardAnalytics = { posts: { total: number; draft: number; scheduled: number; published: number; failed: number; unknown: number; pending_approvals: number }; publishing: { total_jobs: number; published: number; failed: number; scheduled: number; unknown: number } };
 type DashboardAccount = { id: string; platform: string; status: string };
-type PublishingQueueHealth = { jobs_by_status: Record<string, number>; overdue_scheduled: number; stale_processing: number; needs_attention: number; stale_after_minutes: number; generated_at: string };
+type PublishingQueueHealth = { jobs_by_status: Record<string, number>; overdue_scheduled: number; stale_processing: number; needs_attention: number; stale_after_minutes: number; generated_at: string; worker: { status: "healthy" | "unavailable"; last_seen_at: string | null } };
 
 function MetricCard({ label, value, hint }: { label: string; value: string; hint: string }) {
   return <div className="metric-card">
@@ -238,6 +238,20 @@ export default function Home() {
             </span>
             <span className="text-[var(--muted)]">{queueHealth.needs_attention} failed/unknown jobs · stale threshold {queueHealth.stale_after_minutes} min</span>
           </div>
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-100 bg-slate-50/70 px-4 py-3">
+            <div>
+              <p className="text-xs font-semibold text-slate-700">Background worker</p>
+              <p className="mt-1 text-[11px] text-[var(--muted)]">
+                {queueHealth.worker.last_seen_at
+                  ? `Last heartbeat ${new Date(queueHealth.worker.last_seen_at).toLocaleString()}`
+                  : "No recent heartbeat received from the worker."}
+              </p>
+            </div>
+            <span className={`rounded-full px-3 py-1.5 text-xs font-semibold ${queueHealth.worker.status === "healthy" ? "bg-emerald-50 text-emerald-700" : "bg-rose-50 text-rose-700"}`}>
+              {queueHealth.worker.status === "healthy" ? "Worker online" : "Worker unavailable"}
+            </span>
+          </div>
+          <p className="mt-2 text-[11px] text-[var(--muted)]">Heartbeat confirms the worker process is running; it does not guarantee that every publishing job has succeeded.</p>
         </> : <p className="mt-5 text-sm text-[var(--muted)]">Queue health data is not available yet.</p>}
       </section>
       <div className="mt-7 grid gap-5 xl:grid-cols-[1.5fr_1fr]">
