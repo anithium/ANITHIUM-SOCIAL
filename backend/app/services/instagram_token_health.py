@@ -9,6 +9,7 @@ from fastapi import HTTPException
 from app.core.config import settings
 from app.core.security import decrypt_secret, encrypt_secret
 from app.db.models import SocialAccount
+from app.services.meta_http import meta_get_with_retry
 
 
 def _timestamp(value: object) -> datetime | None:
@@ -48,7 +49,8 @@ async def inspect_instagram_token(account: SocialAccount) -> dict[str, Any]:
 
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(15.0, connect=5.0), follow_redirects=False) as client:
-            response = await client.get(
+            response = await meta_get_with_retry(
+                client,
                 f"https://graph.facebook.com/{settings.meta_graph_api_version}/debug_token",
                 params={
                     "input_token": token,
@@ -150,7 +152,8 @@ async def refresh_expiring_system_user_token(
             new_token = payload.get("access_token")
             if not isinstance(new_token, str) or not new_token:
                 raise HTTPException(status_code=502, detail="Meta did not return a refreshed access token.")
-            metadata_response = await client.get(
+            metadata_response = await meta_get_with_retry(
+                client,
                 f"https://graph.facebook.com/{settings.meta_graph_api_version}/debug_token",
                 params={
                     "input_token": new_token,
