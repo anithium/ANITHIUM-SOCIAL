@@ -338,7 +338,7 @@ async def process_scheduled_posts(ctx: dict[str, Any]) -> dict[str, int]:
                             post_id=post_id,
                             event_type="published",
                             title="Post published",
-                            message="Your Instagram post was published successfully.",
+                            message="Your post was published successfully.",
                         )
                     )
                     await db.commit()
@@ -390,7 +390,7 @@ async def process_scheduled_posts(ctx: dict[str, Any]) -> dict[str, int]:
                                 current_variant.status = "scheduled"
                             notification_type = "retry_scheduled"
                             notification_title = "Publishing retry scheduled"
-                            notification_message = f"Instagram rejected the request due to rate limiting. We will retry in {retry_delay} seconds."
+                            notification_message = f"The platform rejected the request due to rate limiting. We will retry in {retry_delay} seconds."
                         else:
                             current_job.status = (
                                 "failed" if exc.status_code < 500 else "unknown"
@@ -450,7 +450,7 @@ async def process_scheduled_posts(ctx: dict[str, Any]) -> dict[str, int]:
                             notification_type = "published"
                             notification_title = "Post published"
                             notification_message = (
-                                "Instagram publishing was confirmed, but the worker "
+                                "Publishing was confirmed, but the worker "
                                 "encountered an error while finalizing its job record."
                             )
                         else:
@@ -574,12 +574,12 @@ async def recover_stale_publishing_jobs(ctx: dict[str, Any]) -> dict[str, int]:
                 reconciled_published += 1
                 event_type = "published"
                 title = "Post published"
-                message = "Instagram confirmed this post before stale-job recovery completed."
+                message = "The platform confirmed this post before stale-job recovery completed."
             else:
                 recovered += 1
                 event_type = "unknown"
                 title = "Publishing result needs checking"
-                message = "The worker stopped before confirming this post. Check Instagram before retrying."
+                message = "The worker stopped before confirming this post. Check the destination platform before retrying."
             db.add(Notification(
                 user_id=post.created_by,
                 workspace_id=post.workspace_id,
