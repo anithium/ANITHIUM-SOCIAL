@@ -38,6 +38,12 @@ class FakeRedis:
         self.expirations[key] = seconds
         return True
 
+    async def hdel(self, key, *fields):
+        state = self.hashes.setdefault(key, {})
+        for field in fields:
+            state.pop(field, None)
+        return len(fields)
+
 
 def test_track_worker_job_records_success_and_safe_result() -> None:
     redis = FakeRedis()
@@ -57,6 +63,29 @@ def test_track_worker_job_records_success_and_safe_result() -> None:
     assert state["last_started_at"]
     assert state["last_finished_at"]
     assert redis.expirations["anithium-social:worker:job:sample"] == WORKER_JOB_STATE_TTL_SECONDS
+
+
+def test_track_worker_job_clears_previous_run_fields_when_new_run_starts() -> None:
+    redis = FakeRedis()
+    key = "anithium-social:worker:job:sample"
+    redis.hashes[key] = {
+        "last_status": "succeeded",
+        "last_finished_at": "2026-12-27T10:00:00+00:00",
+        "last_duration_ms": "1200",
+        "last_result": '{"processed":5}',
+    }
+
+    @track_worker_job("sample")
+    async def job(ctx):
+        state = redis.hashes[key]
+        assert state["last_status"] == "running"
+        assert state["last_started_at"]
+        assert "last_finished_at" not in state
+        assert "last_duration_ms" not in state
+        assert "last_result" not in state
+        return {"processed": 1}
+
+    asyncio.run(job({"redis": redis}))
 
 
 def test_track_worker_job_records_failure_and_reraises() -> None:
