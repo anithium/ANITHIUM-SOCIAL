@@ -256,6 +256,7 @@ async def list_publishing_history(
             "max_attempts": job.max_attempts,
             "provider_post_id": job.provider_post_id,
             "last_error": job.last_error,
+            "attempt_history": job.attempt_history or [],
             "started_at": job.started_at.isoformat() if job.started_at else None,
             "finished_at": job.finished_at.isoformat() if job.finished_at else None,
             "created_at": job.created_at.isoformat(),
