@@ -88,3 +88,49 @@ def test_meta_response_json_preserves_retry_after_for_rate_limits() -> None:
 
     assert exc.value.status_code == 429
     assert exc.value.headers == {"Retry-After": "120"}
+
+def test_cancel_scheduled_jobs_only_updates_jobs_still_scheduled() -> None:
+    from datetime import datetime, timezone
+    from unittest.mock import AsyncMock, Mock
+    from uuid import uuid4
+
+    from sqlalchemy.dialects import postgresql
+
+    from app.api.routes.posts import cancel_scheduled_publishing_jobs
+
+    variant_id = uuid4()
+    result = Mock()
+    result.scalars.return_value.all.return_value = [variant_id]
+    db = Mock()
+    db.execute = AsyncMock(return_value=result)
+
+    cancelled = asyncio.run(
+        cancel_scheduled_publishing_jobs(
+            db, [variant_id], datetime.now(timezone.utc)
+        )
+    )
+
+    assert cancelled == [variant_id]
+    statement = db.execute.await_args.args[0]
+    compiled = statement.compile(dialect=postgresql.dialect())
+    assert "publishing_jobs.status" in str(compiled)
+    assert "scheduled" in compiled.params.values()
+    assert "cancelled" in compiled.params.values()
+
+
+def test_cancel_scheduled_jobs_with_no_targets_does_not_query_database() -> None:
+    from datetime import datetime, timezone
+    from unittest.mock import AsyncMock, Mock
+
+    from app.api.routes.posts import cancel_scheduled_publishing_jobs
+
+    db = Mock()
+    db.execute = AsyncMock()
+
+    cancelled = asyncio.run(
+        cancel_scheduled_publishing_jobs(db, [], datetime.now(timezone.utc))
+    )
+
+    assert cancelled == []
+    db.execute.assert_not_awaited()
+
