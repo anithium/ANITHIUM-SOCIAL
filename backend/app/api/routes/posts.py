@@ -20,6 +20,9 @@ router = APIRouter(prefix="/workspaces/{workspace_id}/posts", tags=["posts"])
 
 
 async def _meta_response_json(response: httpx.Response, operation: str) -> dict[str, object]:
+    if response.status_code == 429:
+        raise HTTPException(status_code=429, detail=f"Meta rate limit reached during {operation}. The request was rejected; it can be retried safely.")
+
     try:
         payload = response.json()
     except ValueError:
