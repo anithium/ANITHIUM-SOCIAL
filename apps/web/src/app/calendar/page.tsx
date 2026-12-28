@@ -7,6 +7,23 @@ import type { Post, User, Workspace } from "@/lib/api";
 
 type Member = { user_id: string; role: string };
 
+function localDateKey(value: Date): string {
+  const year = value.getFullYear();
+  const month = String(value.getMonth() + 1).padStart(2, "0");
+  const day = String(value.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+function calendarGridDays(month: Date): Date[] {
+  const first = new Date(month.getFullYear(), month.getMonth(), 1);
+  const mondayOffset = (first.getDay() + 6) % 7;
+  const start = new Date(first.getFullYear(), first.getMonth(), 1 - mondayOffset);
+  return Array.from({ length: 42 }, (_, index) =>
+    new Date(start.getFullYear(), start.getMonth(), start.getDate() + index),
+  );
+}
+
+
 const statusStyles: Record<string, string> = {
   draft: "bg-slate-100 text-slate-600",
   scheduled: "bg-amber-50 text-amber-700",
@@ -24,6 +41,10 @@ export default function CalendarPage() {
   const [currentRole, setCurrentRole] = useState("");
   const [busyPostId, setBusyPostId] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
+  const [calendarMonth, setCalendarMonth] = useState(() => {
+    const today = new Date();
+    return new Date(today.getFullYear(), today.getMonth(), 1);
+  });
   const [searchQuery, setSearchQuery] = useState("");
   const [hasMorePosts, setHasMorePosts] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -117,6 +138,17 @@ export default function CalendarPage() {
     return matchesStatus && matchesSearch;
   }), [orderedPosts, searchQuery, statusFilter]);
 
+  const monthDays = useMemo(() => calendarGridDays(calendarMonth), [calendarMonth]);
+  const postsByDay = useMemo(() => {
+    const grouped = new Map<string, Post[]>();
+    for (const post of visiblePosts) {
+      const dateValue = post.scheduled_at || post.published_at || post.updated_at;
+      const key = localDateKey(new Date(dateValue));
+      grouped.set(key, [...(grouped.get(key) || []), post]);
+    }
+    return grouped;
+  }, [visiblePosts]);
+  const monthLabel = calendarMonth.toLocaleDateString(undefined, { month: "long", year: "numeric" });
   const scheduledCount = visiblePosts.filter((post) => post.status === "scheduled").length;
   const publishedCount = visiblePosts.filter((post) => post.status === "published").length;
   const pendingCount = visiblePosts.filter((post) => post.approval_status === "pending").length;
@@ -148,6 +180,48 @@ export default function CalendarPage() {
           <div className="rounded-2xl border border-slate-200 bg-white p-5"><p className="text-sm text-slate-500">Published</p><p className="mt-2 text-3xl font-semibold">{publishedCount}</p></div>
           <div className="rounded-2xl border border-slate-200 bg-white p-5"><p className="text-sm text-slate-500">Pending approval</p><p className="mt-2 text-3xl font-semibold">{pendingCount}</p></div>
         </div>
+
+        <section className="mt-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm md:p-7">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="font-semibold">Monthly calendar</h2>
+              <p className="mt-1 text-xs text-slate-500">Posts are grouped by their scheduled, published or last-updated date.</p>
+            </div>
+            <div className="flex items-center gap-2">
+              <button type="button" onClick={() => setCalendarMonth((month) => new Date(month.getFullYear(), month.getMonth() - 1, 1))} aria-label="Previous month" className="grid h-9 w-9 place-items-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50">←</button>
+              <span className="min-w-36 text-center text-sm font-semibold text-slate-800">{monthLabel}</span>
+              <button type="button" onClick={() => setCalendarMonth((month) => new Date(month.getFullYear(), month.getMonth() + 1, 1))} aria-label="Next month" className="grid h-9 w-9 place-items-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50">→</button>
+              <button type="button" onClick={() => { const today = new Date(); setCalendarMonth(new Date(today.getFullYear(), today.getMonth(), 1)); }} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50">Today</button>
+            </div>
+          </div>
+          <div className="mt-5 grid grid-cols-7 gap-px overflow-hidden rounded-xl border border-slate-200 bg-slate-200">
+            {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((day) => (
+              <div key={day} className="bg-slate-50 px-1 py-2 text-center text-[11px] font-semibold uppercase tracking-wide text-slate-500 sm:px-3">{day}</div>
+            ))}
+            {monthDays.map((day) => {
+              const key = localDateKey(day);
+              const dayPosts = postsByDay.get(key) || [];
+              const inMonth = day.getMonth() === calendarMonth.getMonth();
+              const isToday = key === localDateKey(new Date());
+              return (
+                <div key={key} className={`min-h-24 bg-white p-1.5 sm:min-h-28 sm:p-2 ${inMonth ? "" : "opacity-40"}`}>
+                  <div className="flex items-center justify-between">
+                    <span className={`grid h-6 w-6 place-items-center rounded-full text-xs ${isToday ? "bg-violet-600 font-semibold text-white" : "text-slate-600"}`}>{day.getDate()}</span>
+                    {dayPosts.length > 0 && <span className="text-[10px] font-medium text-slate-400">{dayPosts.length}</span>}
+                  </div>
+                  <div className="mt-1 space-y-1">
+                    {dayPosts.slice(0, 2).map((post) => (
+                      <div key={post.id} title={post.caption || "Untitled post"} className={`truncate rounded px-1.5 py-1 text-[10px] font-medium ${post.status === "published" ? "bg-emerald-50 text-emerald-700" : post.status === "scheduled" ? "bg-amber-50 text-amber-700" : post.status === "failed" || post.status === "unknown" ? "bg-rose-50 text-rose-700" : "bg-slate-100 text-slate-600"}`}>
+                        {post.caption || "Untitled post"}
+                      </div>
+                    ))}
+                    {dayPosts.length > 2 && <p className="px-1 text-[10px] text-slate-400">+{dayPosts.length - 2} more</p>}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
 
         <section className="mt-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm md:p-7">
           <div className="flex flex-wrap items-center justify-between gap-3">
