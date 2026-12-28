@@ -5,7 +5,7 @@ from uuid import UUID
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, require_workspace_member, require_workspace_role
@@ -663,7 +663,26 @@ async def publish_post_now(
     except (ValueError, RuntimeError):
         raise HTTPException(status_code=503, detail="The connected Instagram credential cannot be read. Reconnect the account.") from None
 
-    # Persist the transition before calling Meta so concurrent requests cannot publish twice.
+    # Atomically claim the post. A conditional UPDATE is the concurrency
+    # boundary: only one manual request/worker can move draft or scheduled
+    # into publishing, even if both loaded the post before either committed.
+    claim_result = await db.execute(
+        update(Post)
+        .where(
+            Post.id == post_id,
+            Post.workspace_id == workspace_id,
+            Post.status.in_({"draft", "scheduled"}),
+        )
+        .values(status="publishing")
+        .returning(Post.id)
+    )
+    claimed_post_id = claim_result.scalar_one_or_none()
+    if claimed_post_id is None:
+        await db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail="This post is already being published or is no longer publishable.",
+        )
     post.status = "publishing"
     variant.status = "publishing"
     await db.commit()
