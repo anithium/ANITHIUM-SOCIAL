@@ -64,7 +64,7 @@ def test_singleton_job_skips_when_another_worker_holds_lock() -> None:
         calls += 1
         return {"processed": 1}
 
-    result = await job({"redis": redis})
+    result = asyncio.run(job({"redis": redis}))
 
     assert result == {"skipped": 1}
     assert calls == 0
