@@ -78,7 +78,10 @@ def test_stale_recovery_locks_post_before_publishing_job(monkeypatch) -> None:
         lambda *_args, **_kwargs: "unknown",
     )
 
-    result = asyncio.run(worker.recover_stale_publishing_jobs({}))
+    # Exercise the recovery implementation itself; Redis singleton and telemetry
+    # wrappers are covered independently and are not part of this lock-order test.
+    recovery = worker.recover_stale_publishing_jobs.__wrapped__.__wrapped__
+    result = asyncio.run(recovery({}))
 
     assert result == {"recovered": 1, "reconciled_published": 0}
     assert len(session.statements) == 3
