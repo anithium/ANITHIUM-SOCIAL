@@ -5,6 +5,18 @@ import { useEffect, useState } from "react";
 import { apiRequest } from "@/lib/api";
 import type { Workspace } from "@/lib/api";
 
+type PlatformDefinition = {
+  key: string;
+  name: string;
+  status: "available" | "planned";
+  account_targets: string[];
+  publishing_formats: string[];
+  supports_scheduling: boolean;
+  supports_analytics: boolean;
+  supports_media: boolean;
+  notes: string;
+};
+
 type ConnectedAccount = {
   id: string;
   workspace_id: string;
@@ -23,6 +35,7 @@ export default function AccountsPage() {
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [workspaceId, setWorkspaceId] = useState("");
   const [accounts, setAccounts] = useState<ConnectedAccount[]>([]);
+  const [platforms, setPlatforms] = useState<PlatformDefinition[]>([]);
   const [loading, setLoading] = useState(true);
   const [connecting, setConnecting] = useState(false);
   const [disconnecting, setDisconnecting] = useState("");
@@ -31,6 +44,11 @@ export default function AccountsPage() {
 
   useEffect(() => {
     let active = true;
+    apiRequest<PlatformDefinition[]>("/platforms")
+      .then((items) => { if (active) setPlatforms(items); })
+      .catch((err: unknown) => {
+        if (active) setError(err instanceof Error ? err.message : "Unable to load platform availability.");
+      });
     apiRequest<Workspace[]>("/workspaces")
       .then((items) => {
         if (!active) return;
@@ -121,14 +139,32 @@ export default function AccountsPage() {
         {notice && <p role="status" className="mt-6 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">{notice}</p>}
 
         <section className="mt-8 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <div>
-              <h2 className="font-semibold">Connect a platform</h2>
-              <p className="mt-1 text-sm text-slate-500">Authorization is handled by the official platform login flow.</p>
-            </div>
-            <button type="button" onClick={connectInstagram} disabled={!workspaceId || connecting} className="rounded-xl bg-gradient-to-r from-fuchsia-600 to-orange-500 px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50">
-              {connecting ? "Redirecting…" : "Connect Instagram"}
-            </button>
+          <div>
+            <h2 className="font-semibold">Connect a platform</h2>
+            <p className="mt-1 text-sm text-slate-500">Platform availability is explicit: only integrations that are implemented and verified can be connected.</p>
+          </div>
+          <div className="mt-5 grid gap-3 sm:grid-cols-2">
+            {platforms.map((platform) => (
+              <article key={platform.key} className="flex flex-col justify-between rounded-xl border border-slate-200 p-4">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="font-semibold text-slate-900">{platform.name}</h3>
+                  <span className={platform.status === "available" ? "rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700" : "rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-500"}>
+                    {platform.status === "available" ? "Available" : "Coming soon"}
+                  </span>
+                </div>
+                <p className="mt-2 min-h-10 text-xs leading-5 text-slate-500">{platform.notes}</p>
+                <p className="mt-3 text-[11px] text-slate-400">Targets: {platform.account_targets.join(", ")} · Formats: {platform.publishing_formats.join(", ")}</p>
+                {platform.key === "instagram" && platform.status === "available" ? (
+                  <button type="button" onClick={connectInstagram} disabled={!workspaceId || connecting} className="mt-4 rounded-xl bg-gradient-to-r from-fuchsia-600 to-orange-500 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50">
+                    {connecting ? "Redirecting…" : "Connect Instagram"}
+                  </button>
+                ) : (
+                  <button type="button" disabled className="mt-4 cursor-not-allowed rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-sm font-semibold text-slate-400">
+                    Coming soon
+                  </button>
+                )}
+              </article>
+            ))}
           </div>
           <p className="mt-5 rounded-xl bg-violet-50 p-4 text-xs leading-5 text-violet-800">
             Instagram professional accounts are required for API publishing. Your Meta Unified Login configuration must include instagram_basic, instagram_content_publish and instagram_manage_insights. Grant insights access during authorization; reconnect existing accounts after updating the configuration.
