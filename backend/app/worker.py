@@ -30,6 +30,25 @@ def publishing_retry_delay_seconds(attempts: int) -> int:
         raise ValueError("attempts must be at least 1")
     return min(60 * (2 ** (attempts - 1)), 900)
 
+def append_publishing_attempt_event(
+    job: PublishingJob,
+    event: str,
+    *,
+    occurred_at: datetime | None = None,
+    retry_delay_seconds: int | None = None,
+) -> None:
+    """Append a bounded, secret-free publishing lifecycle event to a job."""
+    history = list(job.attempt_history or [])
+    item: dict[str, Any] = {
+        "attempt": job.attempts,
+        "event": event,
+        "occurred_at": (occurred_at or datetime.now(timezone.utc)).isoformat(),
+    }
+    if retry_delay_seconds is not None:
+        item["retry_delay_seconds"] = retry_delay_seconds
+    history.append(item)
+    job.attempt_history = history[-50:]
+
 # ARQ jobs time out after 600 seconds. Keep the Redis lease slightly longer so
 # a second worker cannot start the same sync while the first is still running.
 WORKER_SYNC_LOCK_TIMEOUT_SECONDS = 660
@@ -105,6 +124,7 @@ async def process_scheduled_posts(ctx: dict[str, Any]) -> dict[str, int]:
             job.status = "processing"
             job.attempts += 1
             job.started_at = now
+            append_publishing_attempt_event(job, "started", occurred_at=now)
         await db.commit()
 
     if not job_ids:
@@ -146,6 +166,7 @@ async def process_scheduled_posts(ctx: dict[str, Any]) -> dict[str, int]:
                     current_job.status = "published"
                     current_job.finished_at = datetime.now(timezone.utc)
                     current_job.last_error = None
+                    append_publishing_attempt_event(current_job, "published", occurred_at=current_job.finished_at)
                     db.add(
                         Notification(
                             user_id=user_id,
@@ -174,6 +195,10 @@ async def process_scheduled_posts(ctx: dict[str, Any]) -> dict[str, int]:
                             current_job.started_at = None
                             current_job.finished_at = None
                             current_job.last_error = str(exc.detail)[:2000]
+                            append_publishing_attempt_event(
+                                current_job, "retry_scheduled", occurred_at=now,
+                                retry_delay_seconds=retry_delay,
+                            )
                             current_post = await db.get(Post, post_id)
                             current_variant = await db.get(PostVariant, variant.id)
                             if current_post is not None:
@@ -190,6 +215,7 @@ async def process_scheduled_posts(ctx: dict[str, Any]) -> dict[str, int]:
                             )
                             current_job.finished_at = now
                             current_job.last_error = str(exc.detail)[:2000]
+                            append_publishing_attempt_event(current_job, current_job.status, occurred_at=now)
                             notification_type = current_job.status
                             notification_title = (
                                 "Publishing needs attention"
@@ -219,6 +245,7 @@ async def process_scheduled_posts(ctx: dict[str, Any]) -> dict[str, int]:
                             "Unexpected worker error; verify Instagram before retrying."
                         )
                         current_job.finished_at = datetime.now(timezone.utc)
+                        append_publishing_attempt_event(current_job, "unknown", occurred_at=current_job.finished_at)
                         db.add(
                             Notification(
                                 user_id=user_id,
@@ -276,6 +303,7 @@ async def recover_stale_publishing_jobs(ctx: dict[str, Any]) -> dict[str, int]:
                 "Check Instagram before attempting another publish."
             )
             job.finished_at = now
+            append_publishing_attempt_event(job, "unknown", occurred_at=now)
             variant.status = "unknown"
             post.status = "unknown"
             db.add(Notification(user_id=post.created_by, workspace_id=post.workspace_id, post_id=post.id, event_type="unknown", title="Publishing result needs checking", message="The worker stopped before confirming this post. Check Instagram before retrying."))
