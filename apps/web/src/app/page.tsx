@@ -42,8 +42,9 @@ export default function Home() {
   const [pendingApprovals, setPendingApprovals] = useState(0);
   const [statsLoading, setStatsLoading] = useState(false);
   const [queueHealth, setQueueHealth] = useState<PublishingQueueHealth | null>(null);
-  const [queueLoading, setQueueLoading] = useState(false);
+  const [queueWorkspaceId, setQueueWorkspaceId] = useState("");
   const [queueError, setQueueError] = useState("");
+  const queueLoading = Boolean(activeWorkspaceId) && queueWorkspaceId !== activeWorkspaceId;
 
   useEffect(() => {
     let active = true;
@@ -92,12 +93,9 @@ export default function Home() {
   useEffect(() => {
     if (!activeWorkspaceId) return;
     let active = true;
-    setQueueLoading(true);
-    setQueueError("");
     apiRequest<PublishingQueueHealth>(`/workspaces/${activeWorkspaceId}/publishing/health`)
-      .then((data) => { if (active) setQueueHealth(data); })
-      .catch((error) => { if (active) { setQueueHealth(null); setQueueError(error instanceof Error ? error.message : "Queue health is unavailable."); } })
-      .finally(() => { if (active) setQueueLoading(false); });
+      .then((data) => { if (active) { setQueueHealth(data); setQueueError(""); setQueueWorkspaceId(activeWorkspaceId); } })
+      .catch((error) => { if (active) { setQueueHealth(null); setQueueError(error instanceof Error ? error.message : "Queue health is unavailable."); setQueueWorkspaceId(activeWorkspaceId); } });
     return () => { active = false; };
   }, [activeWorkspaceId]);
 
@@ -223,9 +221,9 @@ export default function Home() {
       <section className="panel-card mt-7 p-6" aria-labelledby="publishing-health-title">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div><h2 id="publishing-health-title" className="font-semibold">Publishing queue health</h2><p className="mt-1 text-sm text-[var(--muted)]">Monitor scheduled jobs and publishing tasks that may need attention.</p></div>
-          {queueHealth && <span className="text-xs text-[var(--muted)]">Updated {new Date(queueHealth.generated_at).toLocaleTimeString()}</span>}
+          {queueWorkspaceId === activeWorkspaceId && queueHealth && <span className="text-xs text-[var(--muted)]">Updated {new Date(queueHealth.generated_at).toLocaleTimeString()}</span>}
         </div>
-        {queueLoading ? <p className="mt-5 text-sm text-[var(--muted)]">Checking publishing queue…</p> : queueError ? <p className="mt-5 text-sm text-rose-600" role="status">{queueError}</p> : queueHealth ? <>
+        {queueLoading ? <p className="mt-5 text-sm text-[var(--muted)]">Checking publishing queue…</p> : queueWorkspaceId === activeWorkspaceId && queueError ? <p className="mt-5 text-sm text-rose-600" role="status">{queueError}</p> : queueWorkspaceId === activeWorkspaceId && queueHealth ? <>
           <div className="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
             {[
               ["Scheduled", queueHealth.jobs_by_status.scheduled ?? 0],
