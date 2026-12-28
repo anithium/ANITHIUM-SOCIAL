@@ -166,11 +166,11 @@ export default function AnalyticsPage() {
     apiRequest<SocialAccount[]>(`/workspaces/${workspaceId}/social-accounts`)
       .then((items) => {
         if (!active) return;
-        const instagramAccounts = items.filter((item) => item.platform === "instagram" && item.status === "active");
-        setSocialAccounts(instagramAccounts);
-        setSelectedAccountId((current) => instagramAccounts.some((item) => item.id === current) ? current : (instagramAccounts[0]?.id || ""));
+        const supportedAccounts = items.filter((item) => ["instagram", "facebook"].includes(item.platform) && item.status === "active");
+        setSocialAccounts(supportedAccounts);
+        setSelectedAccountId((current) => supportedAccounts.some((item) => item.id === current) ? current : (supportedAccounts[0]?.id || ""));
         setInsights(null);
-        setInsightsLoading(instagramAccounts.length > 0);
+        setInsightsLoading(supportedAccounts.length > 0);
         setInsightsError("");
       })
       .catch((err: unknown) => {
@@ -185,13 +185,16 @@ export default function AnalyticsPage() {
     return () => { active = false; };
   }, [workspaceId]);
 
+  const selectedAccount = socialAccounts.find((account) => account.id === selectedAccountId);
+  const selectedPlatform = selectedAccount?.platform || "instagram";
+
   useEffect(() => {
     if (!workspaceId || !selectedAccountId) return;
     let active = true;
     const params = new URLSearchParams({ period: "day" });
     if (since) params.set("since", since);
     if (until) params.set("until", until);
-    apiRequest<InstagramInsights>(`/workspaces/${workspaceId}/analytics/instagram/${selectedAccountId}?${params.toString()}`)
+    apiRequest<InstagramInsights>(`/workspaces/${workspaceId}/analytics/${selectedPlatform}/${selectedAccountId}?${params.toString()}`)
       .then((result) => {
         if (active) {
           setInsights(result);
@@ -201,15 +204,21 @@ export default function AnalyticsPage() {
       .catch((err: unknown) => {
         if (active) {
           setInsights(null);
-          setInsightsError(err instanceof Error ? err.message : "Unable to load Instagram insights.");
+          setInsightsError(err instanceof Error ? err.message : "Unable to load ${selectedPlatform} insights.");
         }
       })
       .finally(() => { if (active) setInsightsLoading(false); });
     return () => { active = false; };
-  }, [workspaceId, selectedAccountId, since, until, refreshKey]);
+  }, [workspaceId, selectedAccountId, selectedPlatform, since, until, refreshKey]);
 
   useEffect(() => {
     if (!workspaceId || !selectedAccountId) return;
+    if (selectedPlatform !== "instagram") {
+      setHistorical(null);
+      setHistoricalError("");
+      setHistoricalLoadedFor(selectedAccountId);
+      return;
+    }
     let active = true;
     const params = new URLSearchParams({ period: "day" });
     if (since) params.set("since", since);
@@ -229,7 +238,7 @@ export default function AnalyticsPage() {
         }
       })
     return () => { active = false; };
-  }, [workspaceId, selectedAccountId, since, until]);
+  }, [workspaceId, selectedAccountId, selectedPlatform, since, until]);
 
   const insightMetricValue = (name: string): string => {
     const metric = insights?.metrics.find((item) => item.name === name);
@@ -338,35 +347,46 @@ export default function AnalyticsPage() {
             <section className="mt-5 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
               <div className="flex flex-wrap items-end justify-between gap-3">
                 <div>
-                  <h2 className="font-semibold text-slate-900">Instagram audience insights</h2>
+                  <h2 className="font-semibold text-slate-900">{selectedPlatform === "facebook" ? "Facebook Page insights" : "Instagram audience insights"}</h2>
                   <p className="mt-1 text-xs text-slate-500">Live account metrics returned by the official Meta Graph API.</p>
                 </div>
                 {socialAccounts.length > 0 && (
-                  <label className="grid gap-1.5 text-xs font-semibold text-slate-600">Instagram account
+                  <label className="grid gap-1.5 text-xs font-semibold text-slate-600">Social account
                     <select value={selectedAccountId} onChange={(event) => { setInsights(null); setInsightsError(""); setHistoricalError(""); setHistorical(null); setHistoricalLoadedFor(""); setInsightsLoading(Boolean(event.target.value)); setSelectedAccountId(event.target.value); }} className="h-10 min-w-48 rounded-lg border border-slate-200 bg-white px-3 text-sm font-normal">
                       {socialAccounts.map((account) => <option key={account.id} value={account.id}>{account.account_name}</option>)}
                     </select>
                   </label>
                 )}
               </div>
-              {insightsError && <p role="alert" className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">{insightsError} If permission is missing, update the Meta Unified Login configuration to include instagram_manage_insights, then reconnect the account.</p>}
-              {!selectedAccountId && <p className="mt-5 text-sm text-slate-500">Connect an active Instagram professional account to load live insights.</p>}
+              {insightsError && <p role="alert" className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">{insightsError} If permission is missing, check the required insights permission for this platform and reconnect the account.</p>}
+              {!selectedAccountId && <p className="mt-5 text-sm text-slate-500">Connect an active Instagram professional account or Facebook Page to load live insights.</p>}
               {insightsLoading && <p className="mt-5 text-sm text-slate-500">Fetching metrics from Meta…</p>}
               {insights && (
                 <>
                   <div className="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-                    <Metric label="Reach" value={insightMetricValue("reach")} note="Latest daily value from Meta" />
-                    <Metric label="Profile views" value={insightMetricValue("profile_views")} note="Latest daily value from Meta" />
-                    <Metric label="Total interactions" value={insightMetricValue("total_interactions")} note="Latest daily value from Meta" />
-                    <Metric label="Followers" value={historicalMetricValue("followers_count") !== "—" ? historicalMetricValue("followers_count") : insightMetricValue("follower_count")} note="Latest saved profile snapshot" />
-                    <Metric label="Media count" value={historicalMetricValue("media_count")} note="Latest saved profile snapshot" />
+                    {selectedPlatform === "facebook" ? (
+                      <>
+                        <Metric label="Post impressions" value={insightMetricValue("page_posts_impressions")} note="Latest daily Page value" />
+                        <Metric label="Post engagements" value={insightMetricValue("page_post_engagements")} note="Latest daily Page value" />
+                        <Metric label="Daily follows" value={insightMetricValue("page_daily_follows_unique")} note="Latest daily Page value" />
+                        <Metric label="Media views" value={insightMetricValue("page_media_view")} note="Latest daily Page value" />
+                      </>
+                    ) : (
+                      <>
+                        <Metric label="Reach" value={insightMetricValue("reach")} note="Latest daily value from Meta" />
+                        <Metric label="Profile views" value={insightMetricValue("profile_views")} note="Latest daily value from Meta" />
+                        <Metric label="Total interactions" value={insightMetricValue("total_interactions")} note="Latest daily value from Meta" />
+                        <Metric label="Followers" value={historicalMetricValue("followers_count") !== "—" ? historicalMetricValue("followers_count") : insightMetricValue("follower_count")} note="Latest saved profile snapshot" />
+                        <Metric label="Media count" value={historicalMetricValue("media_count")} note="Latest saved profile snapshot" />
+                      </>
+                    )}
                   </div>
-                  <p className="mt-3 text-right text-[11px] text-slate-400">Source: {insights.source} · Daily period · Values are not estimated.</p>
+                  <p className="mt-3 text-right text-[11px] text-slate-400">Source: {insights.source} · Daily period. Facebook Page Insights may be unavailable for Pages with fewer than 100 likes.</p>
                 </>
               )}
             </section>
 
-            <section className="mt-5 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+            {selectedPlatform === "instagram" && <section className="mt-5 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
               <div className="flex flex-wrap items-end justify-between gap-3">
                 <div>
                   <h2 className="font-semibold text-slate-900">Historical Instagram trends</h2>
@@ -390,7 +410,7 @@ export default function AnalyticsPage() {
                   {historical.metrics.map((metric) => <TrendCard key={metric.name} metric={metric} />)}
                 </div>
               )}
-            </section>
+            </section>}
           </>
         )}
       </div>
