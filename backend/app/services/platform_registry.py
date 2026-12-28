@@ -67,7 +67,7 @@ PLATFORMS: tuple[PlatformDefinition, ...] = (
         supports_scheduling=False,
         supports_analytics=False,
         supports_media=False,
-        notes="LinkedIn member OAuth is implemented. Publishing is not enabled yet; organization Page access requires additional LinkedIn product approval and permissions.",
+        notes="LinkedIn member OAuth is implemented. Publishing is not enabled yet; organization Page access requires additional LinkedIn product access, approval and permissions.",
     ),
     PlatformDefinition(
         key="x",
