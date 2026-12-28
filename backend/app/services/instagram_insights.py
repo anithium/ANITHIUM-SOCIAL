@@ -199,6 +199,8 @@ async def fetch_account_profile(account: SocialAccount) -> dict[str, Any]:
             str(error.get("fbtrace_id", ""))[:100] if isinstance(error, dict) else None,
         )
         code = error.get("code") if isinstance(error, dict) else None
+        if response.status_code == 429:
+            raise HTTPException(status_code=429, detail="Instagram API rate limit reached. Try again later.") from None
         if code == 190:
             raise HTTPException(status_code=409, detail="Instagram authorization expired. Reconnect the account.") from None
         if code == 200:
