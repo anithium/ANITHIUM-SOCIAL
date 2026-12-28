@@ -138,6 +138,7 @@ class PublishingJob(TimestampMixin, Base):
     max_attempts: Mapped[int] = mapped_column(Integer, default=5, nullable=False)
     provider_post_id: Mapped[str | None] = mapped_column(String(200))
     last_error: Mapped[str | None] = mapped_column(Text)
+    attempt_history: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list, nullable=False)
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
