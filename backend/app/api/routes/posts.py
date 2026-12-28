@@ -156,7 +156,7 @@ async def submit_post_for_approval(
     user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db),
 ) -> dict[str, str]:
     await require_workspace_role(workspace_id, user, db, {"owner", "editor"})
-    post = await get_workspace_post(workspace_id, post_id, db)
+    post = await get_workspace_post(workspace_id, post_id, db, for_update=True)
     if post.status != "draft":
         raise HTTPException(status_code=409, detail="Only draft posts can be submitted for approval")
     if post.approval_status == "pending":
@@ -179,7 +179,7 @@ async def decide_post_review(
     membership = await require_workspace_member(workspace_id, user, db)
     if membership.role not in {"owner", "approver"}:
         raise HTTPException(status_code=403, detail="Only workspace owners and approvers can review posts")
-    post = await get_workspace_post(workspace_id, post_id, db)
+    post = await get_workspace_post(workspace_id, post_id, db, for_update=True)
     if post.status != "draft" or post.approval_status != "pending":
         raise HTTPException(status_code=409, detail="Only pending draft submissions can be reviewed")
     post.approval_status = "approved" if approved else "rejected"
@@ -390,7 +390,7 @@ async def update_post(
     db: AsyncSession = Depends(get_db),
 ) -> PostResponse:
     await require_workspace_role(workspace_id, user, db, {"owner", "editor"})
-    post = await get_workspace_post(workspace_id, post_id, db)
+    post = await get_workspace_post(workspace_id, post_id, db, for_update=True)
     if post.status != "draft":
         raise HTTPException(status_code=409, detail="Only draft posts can be edited")
     post.caption = payload.caption
@@ -409,7 +409,7 @@ async def delete_post(
     db: AsyncSession = Depends(get_db),
 ) -> Response:
     await require_workspace_role(workspace_id, user, db, {"owner", "editor"})
-    post = await get_workspace_post(workspace_id, post_id, db)
+    post = await get_workspace_post(workspace_id, post_id, db, for_update=True)
     if post.status != "draft":
         raise HTTPException(status_code=409, detail="Only draft posts can be deleted")
     db.add(ActivityLog(workspace_id=workspace_id, actor_id=user.id, action="post.deleted", entity_type="post", entity_id=str(post.id), summary="Deleted a draft post"))
@@ -443,7 +443,7 @@ async def list_post_media(
     db: AsyncSession = Depends(get_db),
 ) -> list[dict[str, object]]:
     await require_workspace_member(workspace_id, user, db)
-    await get_workspace_post(workspace_id, post_id, db)
+    await get_workspace_post(workspace_id, post_id, db, for_update=True)
     result = await db.execute(
         select(PostMedia, MediaAsset)
         .join(MediaAsset, MediaAsset.id == PostMedia.media_asset_id)
@@ -501,7 +501,7 @@ async def detach_post_media(
     db: AsyncSession = Depends(get_db),
 ) -> Response:
     await require_workspace_role(workspace_id, user, db, {"owner", "editor"})
-    post = await get_workspace_post(workspace_id, post_id, db)
+    post = await get_workspace_post(workspace_id, post_id, db, for_update=True)
     if post.status != "draft":
         raise HTTPException(status_code=409, detail="Only draft posts can be edited")
     result = await db.execute(
@@ -569,7 +569,7 @@ async def create_post_variant(
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, object]:
     await require_workspace_role(workspace_id, user, db, {"owner", "editor"})
-    post = await get_workspace_post(workspace_id, post_id, db)
+    post = await get_workspace_post(workspace_id, post_id, db, for_update=True)
     if post.status != "draft":
         raise HTTPException(status_code=409, detail="Only draft posts can be edited")
     result = await db.execute(
@@ -614,7 +614,7 @@ async def update_post_variant(
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, object]:
     await require_workspace_role(workspace_id, user, db, {"owner", "editor"})
-    post = await get_workspace_post(workspace_id, post_id, db)
+    post = await get_workspace_post(workspace_id, post_id, db, for_update=True)
     if post.status != "draft":
         raise HTTPException(status_code=409, detail="Only draft posts can be edited")
     result = await db.execute(
@@ -646,7 +646,7 @@ async def delete_post_variant(
     db: AsyncSession = Depends(get_db),
 ) -> Response:
     await require_workspace_role(workspace_id, user, db, {"owner", "editor"})
-    post = await get_workspace_post(workspace_id, post_id, db)
+    post = await get_workspace_post(workspace_id, post_id, db, for_update=True)
     if post.status != "draft":
         raise HTTPException(status_code=409, detail="Only draft posts can be edited")
     result = await db.execute(
@@ -676,7 +676,7 @@ async def publish_post_now(
 ) -> dict[str, object]:
     """Publish one JPEG image or MP4 Reel to a connected Instagram professional account."""
     await require_workspace_role(workspace_id, user, db, {"owner", "editor"})
-    post = await get_workspace_post(workspace_id, post_id, db)
+    post = await get_workspace_post(workspace_id, post_id, db, for_update=True)
     if post.status not in {"draft", "scheduled"}:
         raise HTTPException(status_code=409, detail="Only draft or scheduled posts can be published")
     approval_setting = await db.execute(
@@ -861,7 +861,7 @@ async def schedule_post(
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, object]:
     await require_workspace_role(workspace_id, user, db, {"owner", "editor"})
-    post = await get_workspace_post(workspace_id, post_id, db)
+    post = await get_workspace_post(workspace_id, post_id, db, for_update=True)
     if post.status != "draft":
         raise HTTPException(status_code=409, detail="Only draft posts can be scheduled")
     approval_setting = await db.execute(
@@ -960,7 +960,7 @@ async def cancel_scheduled_post(
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, str]:
     await require_workspace_role(workspace_id, user, db, {"owner", "editor"})
-    post = await get_workspace_post(workspace_id, post_id, db)
+    post = await get_workspace_post(workspace_id, post_id, db, for_update=True)
     if post.status != "scheduled":
         raise HTTPException(status_code=409, detail="Only scheduled posts can be cancelled")
     variant_result = await db.execute(select(PostVariant).where(PostVariant.post_id == post_id))
