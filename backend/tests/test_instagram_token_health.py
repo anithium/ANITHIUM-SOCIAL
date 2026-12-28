@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 import pytest
 
 from app.services.instagram_token_health import normalize_debug_token, system_user_token_refresh_due, token_requires_reauthorization
+from app.worker import account_token_snapshot_matches
 
 
 def test_normalize_debug_token_extracts_expiry_and_scopes() -> None:
@@ -75,3 +76,21 @@ def test_refresh_due_rejects_naive_expiry() -> None:
         system_user_token_refresh_due(
             "SYSTEM_USER", datetime(2027, 1, 2), datetime(2026, 12, 28, tzinfo=timezone.utc)
         )
+
+
+def test_stale_token_health_result_is_rejected_after_oauth_reconnect() -> None:
+    from types import SimpleNamespace
+
+    inspected = SimpleNamespace(access_token_encrypted="old-encrypted-token")
+    current = SimpleNamespace(access_token_encrypted="new-encrypted-token")
+
+    assert not account_token_snapshot_matches(current, inspected)
+
+
+def test_token_health_result_matches_unchanged_account_credential() -> None:
+    from types import SimpleNamespace
+
+    inspected = SimpleNamespace(access_token_encrypted="same-encrypted-token")
+    current = SimpleNamespace(access_token_encrypted="same-encrypted-token")
+
+    assert account_token_snapshot_matches(current, inspected)
