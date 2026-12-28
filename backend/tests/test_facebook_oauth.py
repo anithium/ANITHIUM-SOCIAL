@@ -34,7 +34,7 @@ def test_facebook_permission_extraction_returns_verified_scopes() -> None:
     assert _extract_verified_permissions({
         "data": {
             "is_valid": True,
-            "scopes": ["pages_show_list", "pages_manage_posts", "pages_read_engagement", None],
+            "scopes": ["pages_show_list", "pages_manage_posts", "pages_read_engagement", "read_insights", None],
         },
     }) == {"pages_show_list", "pages_manage_posts", "pages_read_engagement"}
 
@@ -61,7 +61,7 @@ def test_page_discovery_keeps_only_pages_with_create_content_task() -> None:
                 "id": "page-1",
                 "name": "Anithium",
                 "access_token": "page-token-1",
-                "tasks": ["CREATE_CONTENT", "MODERATE"],
+                "tasks": ["CREATE_CONTENT", "ANALYZE", "MODERATE"],
             },
             {
                 "id": "page-2",
@@ -72,7 +72,7 @@ def test_page_discovery_keeps_only_pages_with_create_content_task() -> None:
             {
                 "id": "page-3",
                 "name": "Incomplete Page",
-                "tasks": ["CREATE_CONTENT"],
+                "tasks": ["CREATE_CONTENT", "ANALYZE"],
             },
         ],
     })
@@ -95,7 +95,7 @@ def test_page_discovery_accepts_only_complete_page_credentials() -> None:
         "id": "page-1",
         "name": "Anithium",
         "access_token": "secret",
-        "tasks": ["CREATE_CONTENT"],
+        "tasks": ["CREATE_CONTENT", "ANALYZE"],
     }]}) == [{
         "id": "page-1",
         "name": "Anithium",
