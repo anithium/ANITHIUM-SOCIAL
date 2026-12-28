@@ -26,6 +26,11 @@ from app.services.instagram_token_health import inspect_instagram_token, refresh
 
 logger = logging.getLogger(__name__)
 
+def account_token_snapshot_matches(current: SocialAccount, inspected: SocialAccount) -> bool:
+    """Reject token-health results if OAuth replaced the credential during provider I/O."""
+    return current.access_token_encrypted == inspected.access_token_encrypted
+
+
 def publishing_retry_delay_seconds(
     attempts: int,
     retry_after: str | None = None,
@@ -540,14 +545,21 @@ async def recover_stale_publishing_jobs(ctx: dict[str, Any]) -> dict[str, int]:
 async def _mark_instagram_account_reauthorization_required(
     account_id: Any,
     *,
+    expected_token_encrypted: str,
     reason: str,
-) -> None:
+) -> bool:
     """Persist reconnect state and fail queued posts without holding a DB session during HTTP calls."""
     now = datetime.now(timezone.utc)
     async with SessionFactory() as db:
         account = await db.get(SocialAccount, account_id)
-        if account is None or account.status != "active":
-            return
+        if (
+            account is None
+            or account.status != "active"
+            or account.access_token_encrypted != expected_token_encrypted
+        ):
+            # A user may have reconnected while Meta was checking the old token.
+            # Never let that stale result invalidate the newly saved credential.
+            return False
         account.status = "reauth_required"
         account.last_token_checked_at = now
         workspace = await db.get(Workspace, account.workspace_id)
@@ -585,6 +597,7 @@ async def _mark_instagram_account_reauthorization_required(
                 message="Instagram authorization needs renewal. Reconnect the account and schedule this post again.",
             ))
         await db.commit()
+        return True
 
 
 @redis_singleton_job("instagram-token-health")
@@ -626,15 +639,20 @@ async def sync_instagram_token_health(ctx: dict[str, Any]) -> dict[str, int]:
                 metadata = await inspect_instagram_token(account)
 
             if token_requires_reauthorization(metadata, now):
-                await _mark_instagram_account_reauthorization_required(
+                marked = await _mark_instagram_account_reauthorization_required(
                     account_id,
+                    expected_token_encrypted=account.access_token_encrypted,
                     reason="Instagram authorization is invalid. Reconnect the account, then schedule the post again.",
                 )
-                reconnect_required += 1
+                reconnect_required += int(marked)
             else:
                 async with SessionFactory() as save_db:
                     current = await save_db.get(SocialAccount, account_id)
-                    if current is not None and current.status == "active":
+                    if (
+                        current is not None
+                        and current.status == "active"
+                        and account_token_snapshot_matches(current, account)
+                    ):
                         if encrypted_token is not None:
                             current.access_token_encrypted = encrypted_token
                         current.token_expires_at = metadata.get("expires_at")
@@ -653,11 +671,12 @@ async def sync_instagram_token_health(ctx: dict[str, Any]) -> dict[str, int]:
                 exc.status_code,
             )
             if exc.status_code == 409:
-                await _mark_instagram_account_reauthorization_required(
+                marked = await _mark_instagram_account_reauthorization_required(
                     account_id,
+                    expected_token_encrypted=account.access_token_encrypted,
                     reason="Instagram authorization needs renewal. Reconnect the account, then schedule the post again.",
                 )
-                reconnect_required += 1
+                reconnect_required += int(marked)
         except Exception:
             failed += 1
             logger.exception("Instagram token inspection failed for account %s", account_id)
