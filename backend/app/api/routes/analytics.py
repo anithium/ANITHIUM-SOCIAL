@@ -58,6 +58,20 @@ def _utc_bounds(since: date | None, until: date | None) -> tuple[datetime | None
     return start, end
 
 
+def validate_insights_account_access(account: SocialAccount) -> None:
+    """Reject disconnected accounts and missing insights grants before Meta requests."""
+    if account.status != "active" or not account.access_token_encrypted:
+        raise HTTPException(
+            status_code=409,
+            detail="Reconnect this Instagram account before loading insights.",
+        )
+    if "instagram_manage_insights" not in (account.scopes or []):
+        raise HTTPException(
+            status_code=409,
+            detail="Insights permission is missing. Reconnect Instagram after granting instagram_manage_insights.",
+        )
+
+
 @router.get("/overview")
 async def analytics_overview(
     workspace_id: UUID,
@@ -206,6 +220,7 @@ async def instagram_account_insights(
     account = result.scalar_one_or_none()
     if account is None:
         raise HTTPException(status_code=404, detail="Instagram account not found in this workspace.")
+    validate_insights_account_access(account)
     time_series_metrics = await fetch_account_insights_range(
         account,
         since=since,
@@ -261,10 +276,7 @@ async def instagram_media_insights(
     job, post, account = row
     if not job.provider_post_id:
         raise HTTPException(status_code=409, detail="Instagram did not provide a media ID for this published item.")
-    if account.status != "active" or not account.access_token_encrypted:
-        raise HTTPException(status_code=409, detail="Reconnect this Instagram account before loading media insights.")
-    if "instagram_manage_insights" not in (account.scopes or []):
-        raise HTTPException(status_code=409, detail="Insights permission is missing. Reconnect Instagram after granting instagram_manage_insights.")
+    validate_insights_account_access(account)
 
     try:
         access_token = decrypt_secret(account.access_token_encrypted)
