@@ -54,17 +54,28 @@ def _extract_granted_permissions(payload: dict[str, object]) -> list[str]:
     return sorted({scope for scope in scopes if isinstance(scope, str) and scope.strip()})
 
 
-async def _fetch_granted_permissions(
+async def _fetch_token_metadata(
     client: httpx.AsyncClient, access_token: str
-) -> list[str]:
-    """Read actual token grants using a server-side app access token."""
+) -> dict[str, object]:
+    """Read verified token grants and expiry metadata using the app access token."""
     app_access_token = f"{settings.meta_app_id}|{settings.meta_app_secret}"
     response = await client.get(
         _graph_url("/debug_token"),
         params={"input_token": access_token, "access_token": app_access_token},
     )
     payload = await _response_json(response, "access token permission verification")
-    return _extract_granted_permissions(payload)
+    scopes = _extract_granted_permissions(payload)
+    data = payload["data"]
+    assert isinstance(data, dict)
+    expires_at = data.get("expires_at")
+    data_access_expires_at = data.get("data_access_expires_at")
+    return {
+        "scopes": scopes,
+        "expires_at": datetime.fromtimestamp(expires_at, timezone.utc)
+        if isinstance(expires_at, (int, float)) and expires_at > 0 else None,
+        "data_access_expires_at": datetime.fromtimestamp(data_access_expires_at, timezone.utc)
+        if isinstance(data_access_expires_at, (int, float)) and data_access_expires_at > 0 else None,
+    }
 
 
 async def _response_json(response: httpx.Response, operation: str) -> dict[str, object]:
@@ -163,7 +174,8 @@ async def instagram_callback(
             access_token = token_data.get("access_token")
             if not isinstance(access_token, str) or not access_token:
                 raise HTTPException(status_code=502, detail="Meta did not return a valid access token.")
-            granted_permissions = await _fetch_granted_permissions(client, access_token)
+            token_metadata = await _fetch_token_metadata(client, access_token)
+            granted_permissions = token_metadata["scopes"]
 
             # Unified Login returns a business integration system-user token.
             # The /me edge identifies the system user; this edge lists only Instagram
@@ -189,12 +201,8 @@ async def instagram_callback(
         )
 
     encrypted_token = encrypt_secret(access_token)
-    expires_in = token_data.get("expires_in")
-    expires_at = (
-        datetime.now(timezone.utc) + timedelta(seconds=int(expires_in))
-        if isinstance(expires_in, (int, float)) and expires_in > 0
-        else None
-    )
+    expires_at = token_metadata["expires_at"]
+    data_access_expires_at = token_metadata["data_access_expires_at"]
 
     saved_count = 0
     for item in assigned_accounts:
@@ -221,6 +229,7 @@ async def instagram_callback(
                 account_name="@" + username.lstrip("@"),
                 access_token_encrypted=encrypted_token,
                 token_expires_at=expires_at,
+                token_data_access_expires_at=data_access_expires_at,
                 scopes=granted_permissions,
                 status="active",
             )
@@ -229,6 +238,8 @@ async def instagram_callback(
             account.account_name = "@" + username.lstrip("@")
             account.access_token_encrypted = encrypted_token
             account.token_expires_at = expires_at
+            account.token_data_access_expires_at = data_access_expires_at
+            account.last_token_checked_at = datetime.now(timezone.utc)
             account.scopes = granted_permissions
             account.status = "active"
         saved_count += 1
