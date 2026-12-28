@@ -513,10 +513,11 @@ async def recover_stale_publishing_jobs(ctx: dict[str, Any]) -> dict[str, int]:
     recovered = 0
     reconciled_published = 0
     async with SessionFactory() as db:
-        result = await db.execute(
-            select(PublishingJob, PostVariant, Post)
-            .join(PostVariant, PostVariant.id == PublishingJob.post_variant_id)
-            .join(Post, Post.id == PostVariant.post_id)
+        # Select candidate IDs without locks, then acquire each Post lock before
+        # its PublishingJob lock. API mutations and manual retries use this same
+        # Post -> PublishingJob order.
+        candidate_result = await db.execute(
+            select(PublishingJob.id)
             .where(
                 PublishingJob.status == "processing",
                 PublishingJob.started_at.is_not(None),
@@ -524,11 +525,36 @@ async def recover_stale_publishing_jobs(ctx: dict[str, Any]) -> dict[str, int]:
             )
             .order_by(PublishingJob.started_at.asc())
             .limit(100)
-            .with_for_update(skip_locked=True, of=PublishingJob)
         )
-        stale_jobs = result.all()
+        candidate_ids = list(candidate_result.scalars().all())
         now = datetime.now(timezone.utc)
-        for job, variant, post in stale_jobs:
+        for job_id in candidate_ids:
+            post_result = await db.execute(
+                select(Post, PostVariant)
+                .join(PostVariant, PostVariant.post_id == Post.id)
+                .join(PublishingJob, PublishingJob.post_variant_id == PostVariant.id)
+                .where(PublishingJob.id == job_id)
+                .with_for_update(of=Post, skip_locked=True)
+            )
+            post_row = post_result.one_or_none()
+            if post_row is None:
+                continue
+            post, variant = post_row
+
+            job_result = await db.execute(
+                select(PublishingJob)
+                .where(
+                    PublishingJob.id == job_id,
+                    PublishingJob.status == "processing",
+                    PublishingJob.started_at.is_not(None),
+                    PublishingJob.started_at <= cutoff,
+                )
+                .with_for_update(skip_locked=True)
+            )
+            job = job_result.scalar_one_or_none()
+            if job is None:
+                continue
+
             outcome = reconcile_stale_publishing_job(
                 job, variant, post, now=now
             )
@@ -550,7 +576,7 @@ async def recover_stale_publishing_jobs(ctx: dict[str, Any]) -> dict[str, int]:
                 title=title,
                 message=message,
             ))
-        if stale_jobs:
+        if candidate_ids:
             await db.commit()
     return {"recovered": recovered, "reconciled_published": reconciled_published}
 
