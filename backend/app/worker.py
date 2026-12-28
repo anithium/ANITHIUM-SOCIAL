@@ -322,7 +322,15 @@ async def process_scheduled_posts(ctx: dict[str, Any]) -> dict[str, int]:
                     return True
                 except HTTPException as exc:
                     await db.rollback()
-                    current_job = await db.get(PublishingJob, job_id)
+                    active_job_result = await db.execute(
+                        select(PublishingJob)
+                        .where(
+                            PublishingJob.id == job_id,
+                            PublishingJob.status == "processing",
+                        )
+                        .with_for_update()
+                    )
+                    current_job = active_job_result.scalar_one_or_none()
                     if current_job is not None:
                         retry_scheduled = (
                             exc.status_code == 429
@@ -386,7 +394,11 @@ async def process_scheduled_posts(ctx: dict[str, Any]) -> dict[str, int]:
                         select(PublishingJob, PostVariant, Post)
                         .join(PostVariant, PostVariant.id == PublishingJob.post_variant_id)
                         .join(Post, Post.id == PostVariant.post_id)
-                        .where(PublishingJob.id == job_id)
+                        .where(
+                            PublishingJob.id == job_id,
+                            PublishingJob.status == "processing",
+                        )
+                        .with_for_update(of=PublishingJob)
                     )
                     recovery_row = recovery_result.one_or_none()
                     if recovery_row is not None:
