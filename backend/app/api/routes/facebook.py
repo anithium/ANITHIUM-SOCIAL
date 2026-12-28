@@ -23,8 +23,8 @@ from app.db.session import get_db
 
 router = APIRouter(prefix="/integrations/facebook", tags=["integrations"])
 _STATE_PREFIX = "anithium:oauth:facebook:state:"
-_REQUIRED_PERMISSIONS = {"pages_show_list", "pages_read_engagement", "pages_manage_posts"}
-_REQUIRED_PAGE_TASKS = {"CREATE_CONTENT"}
+_REQUIRED_PERMISSIONS = {"pages_show_list", "pages_read_engagement", "pages_manage_posts", "read_insights"}
+_REQUIRED_PAGE_TASKS = {"CREATE_CONTENT", "ANALYZE"}
 
 
 def _state_serializer() -> URLSafeTimedSerializer:
@@ -71,7 +71,7 @@ def _next_page_cursor(payload: dict[str, object]) -> str | None:
 
 
 def _eligible_pages(payload: dict[str, object]) -> list[dict[str, str]]:
-    """Keep only Pages for which the authorizing person can create content."""
+    """Keep Pages with both publishing and analytics tasks."""
     raw_pages = payload.get("data")
     if not isinstance(raw_pages, list):
         raise HTTPException(status_code=502, detail="Meta returned an invalid Facebook Page list.")
@@ -230,7 +230,7 @@ async def facebook_callback(
     if not pages:
         raise HTTPException(
             status_code=422,
-            detail="No Facebook Pages with content-creation access were found for this account.",
+            detail="No Facebook Pages with both content-creation and analytics access were found for this account.",
         )
 
     now = datetime.now(timezone.utc)
