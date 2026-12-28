@@ -18,3 +18,7 @@ def test_unread_notifications_have_workspace_scoped_index() -> None:
 
 def test_instagram_accounts_track_insights_sync_cursor() -> None:
     assert "last_insights_synced_at" in SocialAccount.__table__.columns
+
+
+def test_instagram_accounts_track_token_check_attempts() -> None:
+    assert "last_token_check_attempted_at" in SocialAccount.__table__.columns
