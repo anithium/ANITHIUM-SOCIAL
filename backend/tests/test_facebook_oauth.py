@@ -8,6 +8,7 @@ from app.api.routes.facebook import (
     _build_authorization_url,
     _eligible_pages,
     _extract_verified_permissions,
+    _next_page_cursor,
 )
 from app.core.config import settings
 
@@ -100,3 +101,23 @@ def test_page_discovery_accepts_only_complete_page_credentials() -> None:
         "name": "Anithium",
         "access_token": "secret",
     }]
+
+
+def test_facebook_page_cursor_is_extracted_without_following_external_urls() -> None:
+    assert _next_page_cursor({
+        "paging": {"cursors": {"after": "opaque-cursor-2"}, "next": "https://attacker.example/"},
+    }) == "opaque-cursor-2"
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {},
+        {"paging": None},
+        {"paging": {"cursors": None}},
+        {"paging": {"cursors": {"after": ""}}},
+        {"paging": {"cursors": {"after": 123}}},
+    ],
+)
+def test_facebook_page_cursor_handles_missing_or_invalid_values(payload) -> None:
+    assert _next_page_cursor(payload) is None
