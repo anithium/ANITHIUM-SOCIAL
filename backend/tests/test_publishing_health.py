@@ -25,6 +25,11 @@ def test_publishing_queue_health_returns_workspace_scoped_summary(monkeypatch) -
     )
     membership_check = AsyncMock()
     monkeypatch.setattr(publishing, "require_workspace_member", membership_check)
+    monkeypatch.setattr(
+        publishing.redis_client,
+        "get",
+        AsyncMock(return_value="2026-12-28T10:00:00+00:00"),
+    )
 
     result = asyncio.run(
         publishing.publishing_queue_health(workspace_id, user, db)
@@ -44,5 +49,35 @@ def test_publishing_queue_health_returns_workspace_scoped_summary(monkeypatch) -
     assert result["stale_processing"] == 2
     assert result["needs_attention"] == 1
     assert result["stale_after_minutes"] == 20
+    assert result["worker"] == {
+        "status": "healthy",
+        "last_seen_at": "2026-12-28T10:00:00+00:00",
+    }
     membership_check.assert_awaited_once_with(workspace_id, user, db)
     assert db.execute.await_count == 3
+
+
+
+def test_publishing_queue_health_reports_missing_worker_heartbeat(monkeypatch) -> None:
+    workspace_id = uuid4()
+    user = Mock()
+    db = Mock()
+    status_result = Mock()
+    status_result.all.return_value = []
+    overdue_result = Mock()
+    overdue_result.scalar_one.return_value = 0
+    stale_result = Mock()
+    stale_result.scalar_one.return_value = 0
+    db.execute = AsyncMock(side_effect=[status_result, overdue_result, stale_result])
+    monkeypatch.setattr(
+        publishing, "require_workspace_member", AsyncMock()
+    )
+    monkeypatch.setattr(
+        publishing.redis_client, "get", AsyncMock(return_value=None)
+    )
+
+    result = asyncio.run(
+        publishing.publishing_queue_health(workspace_id, user, db)
+    )
+
+    assert result["worker"] == {"status": "unavailable", "last_seen_at": None}
