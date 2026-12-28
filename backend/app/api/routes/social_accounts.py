@@ -85,5 +85,7 @@ async def disconnect_social_account(
     account.access_token_encrypted = ""
     account.refresh_token_encrypted = None
     account.token_expires_at = None
+    account.token_data_access_expires_at = None
+    account.last_token_checked_at = None
     await db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
