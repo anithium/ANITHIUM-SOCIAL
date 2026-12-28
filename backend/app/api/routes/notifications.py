@@ -2,7 +2,7 @@ from datetime import datetime, timezone
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, require_workspace_member
@@ -39,15 +39,17 @@ async def list_notifications(
         .limit(limit)
     )
     items = result.scalars().all()
-    unread_result = await db.execute(
-        select(Notification.id).where(
+    unread_count = await db.scalar(
+        select(func.count(Notification.id)).where(
             Notification.workspace_id == workspace_id,
             Notification.user_id == user.id,
             Notification.read_at.is_(None),
         )
     )
-    unread_count = len(unread_result.scalars().all())
-    return {"items": [serialize_notification(item) for item in items], "unread_count": unread_count}
+    return {
+        "items": [serialize_notification(item) for item in items],
+        "unread_count": int(unread_count or 0),
+    }
 
 
 @router.post("/{notification_id}/read")
