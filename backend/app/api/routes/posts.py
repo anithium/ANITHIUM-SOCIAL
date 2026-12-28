@@ -6,6 +6,7 @@ import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from pydantic import BaseModel, Field
 from sqlalchemy import select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, require_workspace_member, require_workspace_role
@@ -73,6 +74,18 @@ async def _meta_response_json(response: httpx.Response, operation: str) -> dict[
             reason = f"HTTP {response.status_code}"
         raise HTTPException(status_code=502, detail=f"Meta {operation} failed: {reason}")
     return payload
+
+
+async def commit_active_publishing_job(db: AsyncSession) -> None:
+    """Commit a schedule/retry transition and translate the DB uniqueness race."""
+    try:
+        await db.commit()
+    except IntegrityError:
+        await db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail="Another active publishing job already exists for this post. Refresh and try again.",
+        ) from None
 
 
 async def get_workspace_post(
@@ -332,7 +345,7 @@ async def retry_failed_publishing_job(
     post.scheduled_at = retry_at
     variant.status = "scheduled"
     db.add(ActivityLog(workspace_id=workspace_id, actor_id=user.id, action="post.retry_queued", entity_type="post", entity_id=str(post.id), summary="Queued a failed post for manual retry", details={"job_id": str(job.id)}))
-    await db.commit()
+    await commit_active_publishing_job(db)
     return {"status": "scheduled", "job_id": str(job.id), "post_id": str(post.id), "scheduled_at": retry_at.isoformat()}
 
 @router.get("/{post_id}", response_model=PostResponse)
@@ -887,7 +900,7 @@ async def schedule_post(
     variant.status = "scheduled"
     db.add(job)
     db.add(ActivityLog(workspace_id=workspace_id, actor_id=user.id, action="post.scheduled", entity_type="post", entity_id=str(post.id), summary="Scheduled a post", details={"scheduled_at": scheduled_at.isoformat()}))
-    await db.commit()
+    await commit_active_publishing_job(db)
     await db.refresh(job)
     return {
         "status": "scheduled",
