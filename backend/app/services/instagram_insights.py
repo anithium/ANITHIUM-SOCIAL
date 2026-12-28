@@ -8,6 +8,7 @@ from fastapi import HTTPException
 from app.core.config import settings
 from app.core.security import decrypt_secret
 from app.db.models import SocialAccount
+from app.services.meta_http import meta_get_with_retry
 
 logger = logging.getLogger(__name__)
 
@@ -124,7 +125,7 @@ async def fetch_account_insights(
     base = f"https://graph.facebook.com/{settings.meta_graph_api_version}"
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(20.0, connect=5.0), follow_redirects=False) as client:
-            response = await client.get(f"{base}/{account.provider_account_id}/insights", params=params)
+            response = await meta_get_with_retry(client, f"{base}/{account.provider_account_id}/insights", params=params)
     except httpx.TimeoutException:
         raise HTTPException(status_code=504, detail="Meta timed out while loading Instagram insights.") from None
     except httpx.RequestError:
@@ -171,7 +172,8 @@ async def fetch_account_profile(account: SocialAccount) -> dict[str, Any]:
     base = f"https://graph.facebook.com/{settings.meta_graph_api_version}"
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(20.0, connect=5.0), follow_redirects=False) as client:
-            response = await client.get(
+            response = await meta_get_with_retry(
+                client,
                 f"{base}/{account.provider_account_id}",
                 params={"fields": "username,followers_count,media_count", "access_token": access_token},
             )
