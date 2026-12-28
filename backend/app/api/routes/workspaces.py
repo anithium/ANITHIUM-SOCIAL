@@ -34,6 +34,13 @@ async def get_membership(
     return membership
 
 
+async def lock_workspace_membership_writes(workspace_id: UUID, db: AsyncSession) -> None:
+    """Serialize membership creation/removal across direct adds and invitation acceptance."""
+    await db.execute(
+        select(Workspace.id).where(Workspace.id == workspace_id).with_for_update()
+    )
+
+
 class WorkspaceMemberAddRequest(BaseModel):
     email: str = Field(min_length=3, max_length=320)
     role: str = Field(default="editor", pattern="^(editor|approver|viewer)$")
@@ -77,7 +84,7 @@ async def add_workspace_member(
     if membership.role != "owner":
         raise HTTPException(status_code=403, detail="Only workspace owners can manage members")
     # Serialize membership writes for this workspace; the unique constraint remains the final guard.
-    await db.execute(select(Workspace.id).where(Workspace.id == workspace_id).with_for_update())
+    await lock_workspace_membership_writes(workspace_id, db)
     target_result = await db.execute(select(User).where(User.email == payload.email.strip().lower()))
     target = target_result.scalar_one_or_none()
     if target is None:
@@ -339,9 +346,7 @@ async def accept_workspace_invitation(
         raise HTTPException(status_code=403, detail="Sign in with the email address this invitation was sent to")
 
     # Use the same workspace-first membership serialization as direct member additions.
-    await db.execute(
-        select(Workspace.id).where(Workspace.id == invitation.workspace_id).with_for_update()
-    )
+    await lock_workspace_membership_writes(invitation.workspace_id, db)
     existing = await db.execute(
         select(WorkspaceMember.id).where(
             WorkspaceMember.workspace_id == invitation.workspace_id,
