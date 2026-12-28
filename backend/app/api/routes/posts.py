@@ -341,9 +341,9 @@ async def retry_failed_publishing_job(
     if not post_approval_allows_publish(approval_required, post.approval_status):
         raise HTTPException(status_code=409, detail="This workspace requires the post to be approved before retrying")
     if job.status != "failed" or post.status != "failed" or variant.status != "failed":
-        raise HTTPException(status_code=409, detail="Only confirmed failed jobs can be retried. Unknown publishing outcomes must be checked on Instagram first.")
-    if account.status != "active" or account.platform != "instagram":
-        raise HTTPException(status_code=409, detail="Reconnect the Instagram account before retrying")
+        raise HTTPException(status_code=409, detail="Only confirmed failed jobs can be retried. Unknown publishing outcomes must be checked on the destination platform first.")
+    if account.status != "active" or account.platform not in {"instagram", "facebook"}:
+        raise HTTPException(status_code=409, detail="Reconnect a supported social account before retrying")
     active_result = await db.execute(
         select(PublishingJob.id).where(
             PublishingJob.post_variant_id == variant.id,
@@ -902,17 +902,23 @@ async def schedule_post(
         )
     )
     targets = variants_result.all()
-    if len(targets) != 1 or targets[0][1].platform != "instagram":
-        raise HTTPException(status_code=422, detail="Select exactly one active Instagram account before scheduling")
+    if len(targets) != 1 or targets[0][1].platform not in {"instagram", "facebook"}:
+        raise HTTPException(status_code=422, detail="Select exactly one active Instagram or Facebook Page account before scheduling")
 
+    variant, account = targets[0]
     media_result = await db.execute(
         select(PostMedia, MediaAsset)
         .join(MediaAsset, MediaAsset.id == PostMedia.media_asset_id)
         .where(PostMedia.post_id == post_id, MediaAsset.workspace_id == workspace_id)
     )
     media_items = media_result.all()
-    if len(media_items) != 1 or media_items[0][1].content_type not in {"image/jpeg", "video/mp4"}:
-        raise HTTPException(status_code=422, detail="Scheduling requires exactly one JPEG image or MP4 video")
+    if account.platform == "instagram":
+        if len(media_items) != 1 or media_items[0][1].content_type not in {"image/jpeg", "video/mp4"}:
+            raise HTTPException(status_code=422, detail="Instagram scheduling requires one JPEG image or MP4 video")
+    elif len(media_items) > 1 or (
+        media_items and media_items[0][1].content_type not in {"image/jpeg", "image/png", "video/mp4"}
+    ):
+        raise HTTPException(status_code=422, detail="Facebook scheduling supports text-only posts or one JPEG/PNG image or MP4 video")
 
     existing_result = await db.execute(
         select(PublishingJob).where(
@@ -923,10 +929,9 @@ async def schedule_post(
     if existing_result.scalar_one_or_none() is not None:
         raise HTTPException(status_code=409, detail="This post already has an active publishing job")
 
-    variant = targets[0][0]
     job = PublishingJob(
         post_variant_id=variant.id,
-        idempotency_key=f"instagram:{post.id}:{scheduled_at.isoformat()}",
+        idempotency_key=f"{account.platform}:{post.id}:{scheduled_at.isoformat()}",
         status="scheduled",
         scheduled_at=scheduled_at,
         attempts=0,
