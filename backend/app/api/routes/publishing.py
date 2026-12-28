@@ -17,6 +17,7 @@ router = APIRouter(
 )
 
 STALE_PROCESSING_MINUTES = 20
+WORKER_JOB_STALE_MINUTES = 15
 
 
 @router.get("/health")
@@ -87,12 +88,24 @@ async def publishing_queue_health(
         worker_last_seen_at = await redis_client.get(
             "anithium-social:worker:heartbeat"
         )
-        worker_jobs = {
-            name: await redis_client.hgetall(
+        worker_jobs = {}
+        worker_job_cutoff = now - timedelta(minutes=WORKER_JOB_STALE_MINUTES)
+        for name in worker_job_names:
+            state = await redis_client.hgetall(
                 f"anithium-social:worker:job:{name}"
             )
-            for name in worker_job_names
-        }
+            state["is_stale"] = "false"
+            if state.get("last_status") == "running" and state.get("last_started_at"):
+                try:
+                    started_at = datetime.fromisoformat(state["last_started_at"])
+                    if started_at.tzinfo is not None and started_at.utcoffset() is not None:
+                        state["is_stale"] = str(
+                            started_at.astimezone(timezone.utc) <= worker_job_cutoff
+                        ).lower()
+                except (TypeError, ValueError):
+                    # Malformed timestamps are not enough evidence to flag a job.
+                    pass
+            worker_jobs[name] = state
     except RedisError:
         worker_last_seen_at = None
         worker_status = "unavailable"
