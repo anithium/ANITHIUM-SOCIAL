@@ -290,6 +290,48 @@ async def sync_instagram_token_health(ctx: dict[str, Any]) -> dict[str, int]:
                 await db.rollback()
                 failed += 1
                 logger.warning("Instagram token inspection failed for account %s (HTTP %s)", account_id, exc.status_code)
+                if exc.status_code == 409:
+                    async with SessionFactory() as recovery_db:
+                        account_row = await recovery_db.get(SocialAccount, account_id)
+                        if account_row is not None and account_row.status == "active":
+                            account_row.status = "reauth_required"
+                            account_row.last_token_checked_at = datetime.now(timezone.utc)
+                            workspace = await recovery_db.get(Workspace, account_row.workspace_id)
+                            if workspace is not None:
+                                recovery_db.add(Notification(
+                                    user_id=workspace.owner_id,
+                                    workspace_id=account_row.workspace_id,
+                                    event_type="account_reauthorization_required",
+                                    title="Reconnect your Instagram account",
+                                    message=f"{account_row.account_name} authorization needs to be renewed. Reconnect it before publishing.",
+                                ))
+                            pending = await recovery_db.execute(
+                                select(PublishingJob, PostVariant, Post)
+                                .join(PostVariant, PostVariant.id == PublishingJob.post_variant_id)
+                                .join(Post, Post.id == PostVariant.post_id)
+                                .where(
+                                    PostVariant.social_account_id == account_id,
+                                    PublishingJob.status == "scheduled",
+                                    Post.status == "scheduled",
+                                )
+                                .with_for_update(of=PublishingJob, skip_locked=True)
+                            )
+                            now = datetime.now(timezone.utc)
+                            for job, variant, post in pending.all():
+                                job.status = "failed"
+                                job.finished_at = now
+                                job.last_error = "Instagram authorization needs renewal. Reconnect the account, then schedule the post again."
+                                post.status = "failed"
+                                variant.status = "failed"
+                                recovery_db.add(Notification(
+                                    user_id=post.created_by,
+                                    workspace_id=post.workspace_id,
+                                    post_id=post.id,
+                                    event_type="failed",
+                                    title="Scheduled post needs attention",
+                                    message="Instagram authorization needs renewal. Reconnect the account and schedule this post again.",
+                                ))
+                            await recovery_db.commit()
             except Exception:
                 await db.rollback()
                 failed += 1
