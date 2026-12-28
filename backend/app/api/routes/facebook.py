@@ -1,8 +1,4 @@
-"""Facebook Pages OAuth and account discovery.
-
-This module intentionally stops at secure account connection. Publishing is
-enabled separately only after the Facebook adapter and worker path are ready.
-"""
+"""Facebook Pages OAuth, account discovery and secure token persistence."""
 
 from datetime import datetime, timezone
 import hashlib
@@ -60,6 +56,18 @@ def _extract_verified_permissions(payload: dict[str, object]) -> set[str]:
     if not isinstance(scopes, list):
         raise HTTPException(status_code=502, detail="Meta did not return verified Facebook permissions.")
     return {scope for scope in scopes if isinstance(scope, str) and scope.strip()}
+
+
+def _next_page_cursor(payload: dict[str, object]) -> str | None:
+    """Read Meta's opaque cursor without following provider-supplied URLs."""
+    paging = payload.get("paging")
+    if not isinstance(paging, dict):
+        return None
+    cursors = paging.get("cursors")
+    if not isinstance(cursors, dict):
+        return None
+    after = cursors.get("after")
+    return after if isinstance(after, str) and after else None
 
 
 def _eligible_pages(payload: dict[str, object]) -> list[dict[str, str]]:
@@ -190,21 +198,35 @@ async def facebook_callback(
                     detail="Facebook authorization is missing required permissions: " + ", ".join(sorted(missing)),
                 )
 
-            pages_response = await client.get(
-                _graph_url("/me/accounts"),
-                params={
+            pages: list[dict[str, str]] = []
+            after: str | None = None
+            # Follow Meta cursor pagination using the fixed Graph endpoint. Do
+            # not follow paging.next URLs supplied by the provider.
+            for _ in range(20):
+                page_params: dict[str, str | int] = {
                     "fields": "id,name,access_token,tasks",
                     "limit": 100,
                     "access_token": user_token,
-                },
-            )
-            pages_data = await _response_json(pages_response, "Page discovery")
+                }
+                if after:
+                    page_params["after"] = after
+                pages_response = await client.get(
+                    _graph_url("/me/accounts"),
+                    params=page_params,
+                )
+                pages_data = await _response_json(pages_response, "Page discovery")
+                pages.extend(_eligible_pages(pages_data))
+                next_cursor = _next_page_cursor(pages_data)
+                if not next_cursor or next_cursor == after:
+                    break
+                after = next_cursor
     except httpx.TimeoutException:
         raise HTTPException(status_code=504, detail="Meta did not respond in time. Please retry Facebook connection.") from None
     except httpx.RequestError:
         raise HTTPException(status_code=502, detail="Unable to reach Meta. Please retry Facebook connection.") from None
 
-    pages = _eligible_pages(pages_data)
+    # De-duplicate by provider ID in case Meta repeats an item across pages.
+    pages = list({page["id"]: page for page in pages}.values())
     if not pages:
         raise HTTPException(
             status_code=422,
