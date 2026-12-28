@@ -911,27 +911,49 @@ async def cancel_scheduled_post(
         raise HTTPException(status_code=409, detail="Only scheduled posts can be cancelled")
     variant_result = await db.execute(select(PostVariant).where(PostVariant.post_id == post_id))
     variants = variant_result.scalars().all()
-    cancellable_jobs: list[PublishingJob] = []
-    for variant in variants:
-        jobs_result = await db.execute(
-            select(PublishingJob).where(
-                PublishingJob.post_variant_id == variant.id,
-                PublishingJob.status == "scheduled",
-            )
+    variant_ids = [variant.id for variant in variants]
+    if not variant_ids:
+        raise HTTPException(status_code=409, detail="The scheduled post has no publishing target.")
+
+    # Cancellation and worker claiming race on the same job row. A conditional
+    # UPDATE makes the database decide the winner: only a still-scheduled job
+    # can be cancelled. If the worker already changed it to processing, this
+    # update returns no rows and cancellation must not reset the post to draft.
+    cancelled_at = datetime.now(timezone.utc)
+    cancelled_result = await db.execute(
+        update(PublishingJob)
+        .where(
+            PublishingJob.post_variant_id.in_(variant_ids),
+            PublishingJob.status == "scheduled",
         )
-        cancellable_jobs.extend(jobs_result.scalars().all())
-    if not cancellable_jobs:
+        .values(status="cancelled", finished_at=cancelled_at)
+        .returning(PublishingJob.post_variant_id)
+    )
+    cancelled_variant_ids = list(cancelled_result.scalars().all())
+    if not cancelled_variant_ids:
         raise HTTPException(
             status_code=409,
             detail="Publishing has already started or the scheduled job is unavailable.",
         )
-    for job in cancellable_jobs:
-        job.status = "cancelled"
-        job.finished_at = datetime.now(timezone.utc)
-    for variant in variants:
-        variant.status = "draft"
-    post.status = "draft"
-    post.scheduled_at = None
+
+    await db.execute(
+        update(PostVariant)
+        .where(PostVariant.id.in_(cancelled_variant_ids))
+        .values(status="draft")
+    )
+    post_update = await db.execute(
+        update(Post)
+        .where(Post.id == post_id, Post.status == "scheduled")
+        .values(status="draft", scheduled_at=None)
+        .returning(Post.id)
+    )
+    if post_update.scalar_one_or_none() is None:
+        await db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail="The post changed while cancellation was being processed. Refresh and try again.",
+        )
+
     db.add(ActivityLog(workspace_id=workspace_id, actor_id=user.id, action="post.schedule_cancelled", entity_type="post", entity_id=str(post.id), summary="Cancelled a scheduled post"))
     await db.commit()
     return {"status": "cancelled", "post_id": str(post.id)}
