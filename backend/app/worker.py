@@ -730,8 +730,16 @@ async def sync_instagram_insights(ctx: dict[str, Any]) -> dict[str, int]:
             profile_rows = profile_snapshot_rows(account_id, profile)
             if profile_rows:
                 async with SessionFactory() as save_db:
-                    current = await save_db.get(SocialAccount, account_id)
-                    if current is not None and current.status == "active":
+                    current = await save_db.scalar(
+                        select(SocialAccount)
+                        .where(SocialAccount.id == account_id)
+                        .with_for_update()
+                    )
+                    if (
+                        current is not None
+                        and current.status == "active"
+                        and account_token_snapshot_matches(current, account)
+                    ):
                         statement = pg_insert(InstagramInsightSnapshot).values(profile_rows)
                         statement = statement.on_conflict_do_update(
                             constraint="uq_instagram_insight_snapshot",
@@ -781,8 +789,16 @@ async def sync_instagram_insights(ctx: dict[str, Any]) -> dict[str, int]:
                 insight_rows = insight_snapshot_rows(account_id, metrics)
                 if insight_rows:
                     async with SessionFactory() as save_db:
-                        current = await save_db.get(SocialAccount, account_id)
-                        if current is not None and current.status == "active":
+                        current = await save_db.scalar(
+                            select(SocialAccount)
+                            .where(SocialAccount.id == account_id)
+                            .with_for_update()
+                        )
+                        if (
+                            current is not None
+                            and current.status == "active"
+                            and account_token_snapshot_matches(current, account)
+                        ):
                             statement = pg_insert(InstagramInsightSnapshot).values(insight_rows)
                             statement = statement.on_conflict_do_update(
                                 constraint="uq_instagram_insight_snapshot",
@@ -808,10 +824,21 @@ async def sync_instagram_insights(ctx: dict[str, Any]) -> dict[str, int]:
         # Always advance the attempt cursor after processing so provider failures
         # cannot starve later accounts in the rotating batch.
         async with SessionFactory() as checkpoint_db:
-            checkpoint = await checkpoint_db.get(SocialAccount, account_id)
-            if checkpoint is not None:
+            checkpoint = await checkpoint_db.scalar(
+                select(SocialAccount)
+                .where(SocialAccount.id == account_id)
+                .with_for_update()
+            )
+            if (
+                checkpoint is not None
+                and account_token_snapshot_matches(checkpoint, account)
+            ):
                 checkpoint.last_insights_synced_at = datetime.now(timezone.utc)
                 await checkpoint_db.commit()
+            else:
+                # OAuth replaced the credential during provider I/O. Discard this
+                # run's result and leave the new account's sync cursor untouched.
+                continue
 
         if account_succeeded:
             accounts_processed += 1
