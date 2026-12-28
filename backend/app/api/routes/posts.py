@@ -898,6 +898,26 @@ async def schedule_post(
     }
 
 
+async def cancel_scheduled_publishing_jobs(
+    db: AsyncSession,
+    variant_ids: list[UUID],
+    cancelled_at: datetime,
+) -> list[UUID]:
+    """Atomically cancel only jobs the worker has not claimed yet."""
+    if not variant_ids:
+        return []
+    result = await db.execute(
+        update(PublishingJob)
+        .where(
+            PublishingJob.post_variant_id.in_(variant_ids),
+            PublishingJob.status == "scheduled",
+        )
+        .values(status="cancelled", finished_at=cancelled_at)
+        .returning(PublishingJob.post_variant_id)
+    )
+    return list(result.scalars().all())
+
+
 @router.delete("/{post_id}/schedule")
 async def cancel_scheduled_post(
     workspace_id: UUID,
@@ -920,16 +940,9 @@ async def cancel_scheduled_post(
     # can be cancelled. If the worker already changed it to processing, this
     # update returns no rows and cancellation must not reset the post to draft.
     cancelled_at = datetime.now(timezone.utc)
-    cancelled_result = await db.execute(
-        update(PublishingJob)
-        .where(
-            PublishingJob.post_variant_id.in_(variant_ids),
-            PublishingJob.status == "scheduled",
-        )
-        .values(status="cancelled", finished_at=cancelled_at)
-        .returning(PublishingJob.post_variant_id)
+    cancelled_variant_ids = await cancel_scheduled_publishing_jobs(
+        db, variant_ids, cancelled_at
     )
-    cancelled_variant_ids = list(cancelled_result.scalars().all())
     if not cancelled_variant_ids:
         raise HTTPException(
             status_code=409,
