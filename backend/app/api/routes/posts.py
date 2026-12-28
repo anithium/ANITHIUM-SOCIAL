@@ -16,6 +16,7 @@ from app.core.config import settings
 from app.core.security import decrypt_secret
 from app.api.routes.media import create_public_media_url
 from app.schemas.posts import PostCreateRequest, PostResponse, PostUpdateRequest
+from app.services.facebook_publishing import publish_facebook_page_post
 
 router = APIRouter(prefix="/workspaces/{workspace_id}/posts", tags=["posts"])
 
@@ -699,11 +700,11 @@ async def publish_post_now(
     if len(targets) != 1:
         raise HTTPException(
             status_code=422,
-            detail="Add exactly one active Instagram account variant before publishing.",
+            detail="Add exactly one active social account variant before publishing.",
         )
     variant, account = targets[0]
-    if account.platform != "instagram":
-        raise HTTPException(status_code=422, detail="This publishing endpoint currently supports Instagram only.")
+    if account.platform not in {"instagram", "facebook"}:
+        raise HTTPException(status_code=422, detail="This platform is not yet supported by the publishing engine.")
 
     media_result = await db.execute(
         select(PostMedia, MediaAsset)
@@ -715,21 +716,26 @@ async def publish_post_now(
         .order_by(PostMedia.position.asc(), PostMedia.created_at.asc())
     )
     media_items = media_result.all()
-    if len(media_items) != 1:
-        raise HTTPException(status_code=422, detail="Instagram image publishing currently requires exactly one image.")
-    _, asset = media_items[0]
-    if asset.content_type not in {"image/jpeg", "video/mp4"}:
-        raise HTTPException(
-            status_code=422,
-            detail="Instagram publishing currently supports JPEG images and MP4 videos (Reels).",
-        )
-    if not settings.public_api_base_url.startswith("https://"):
+    if account.platform == "instagram":
+        if len(media_items) != 1:
+            raise HTTPException(status_code=422, detail="Instagram publishing requires exactly one image or video.")
+        _, asset = media_items[0]
+        if asset.content_type not in {"image/jpeg", "video/mp4"}:
+            raise HTTPException(status_code=422, detail="Instagram supports JPEG images and MP4 videos (Reels).")
+    else:
+        if len(media_items) > 1:
+            raise HTTPException(status_code=422, detail="Facebook Page publishing currently supports one media asset per post.")
+        asset = media_items[0][1] if media_items else None
+        if asset and asset.content_type not in {"image/jpeg", "image/png", "video/mp4"}:
+            raise HTTPException(status_code=422, detail="Facebook Pages support JPEG/PNG images, MP4 videos, or text-only posts.")
+
+    if asset is not None and not settings.public_api_base_url.startswith("https://"):
         raise HTTPException(status_code=503, detail="Public HTTPS media delivery is not configured.")
 
     try:
         access_token = decrypt_secret(account.access_token_encrypted)
     except (ValueError, RuntimeError):
-        raise HTTPException(status_code=503, detail="The connected Instagram credential cannot be read. Reconnect the account.") from None
+        raise HTTPException(status_code=503, detail="The connected social account credential cannot be read. Reconnect the account.") from None
 
     # Atomically claim the post. A conditional UPDATE is the concurrency
     # boundary: only one manual request/worker can move draft or scheduled
@@ -744,12 +750,22 @@ async def publish_post_now(
     variant.status = "publishing"
     await db.commit()
 
-    media_url = create_public_media_url(workspace_id, asset.id)
+    media_url = create_public_media_url(workspace_id, asset.id) if asset is not None else None
     base = f"https://graph.facebook.com/{settings.meta_graph_api_version}"
     timeout = httpx.Timeout(60.0, connect=10.0)
     try:
         async with httpx.AsyncClient(timeout=timeout, follow_redirects=False) as client:
-            if asset.content_type == "image/jpeg":
+            if account.platform == "facebook":
+                provider_post_id = await publish_facebook_page_post(
+                    client,
+                    graph_base_url=base,
+                    page_id=account.provider_account_id,
+                    access_token=access_token,
+                    caption=variant.caption or post.caption,
+                    media_url=media_url,
+                    media_content_type=asset.content_type if asset is not None else None,
+                )
+            elif asset.content_type == "image/jpeg":
                 container_response = await client.post(
                     f"{base}/{account.provider_account_id}/media",
                     data={
@@ -817,7 +833,7 @@ async def publish_post_now(
         await db.commit()
         raise HTTPException(
             status_code=504,
-            detail="Meta timed out. Publishing status is unknown; check Instagram before retrying to avoid duplicate posts.",
+            detail="The provider timed out. Publishing status is unknown; check the destination account before retrying to avoid duplicate posts.",
         ) from None
     except httpx.RequestError:
         post.status = "unknown"
@@ -825,7 +841,7 @@ async def publish_post_now(
         await db.commit()
         raise HTTPException(
             status_code=502,
-            detail="Connection to Meta was interrupted. Publishing status is unknown; check Instagram before retrying.",
+            detail="The provider connection was interrupted. Publishing status is unknown; check the destination account before retrying.",
         ) from None
     except HTTPException:
         if post.status != "unknown":
