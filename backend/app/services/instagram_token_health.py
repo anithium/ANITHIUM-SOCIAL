@@ -87,6 +87,22 @@ def token_requires_reauthorization(metadata: dict[str, Any], now: datetime | Non
 
 
 
+def system_user_token_refresh_due(
+    token_type: str | None,
+    expires_at: datetime | None,
+    now: datetime | None = None,
+) -> bool:
+    """Return true only for a known expiring system-user token inside the seven-day window."""
+    reference = now or datetime.now(timezone.utc)
+    if reference.tzinfo is None or reference.utcoffset() is None:
+        raise ValueError("now must be timezone-aware")
+    if token_type != "SYSTEM_USER" or expires_at is None:
+        return False
+    if expires_at.tzinfo is None or expires_at.utcoffset() is None:
+        raise ValueError("expires_at must be timezone-aware")
+    return reference < expires_at <= reference + timedelta(days=7)
+
+
 async def refresh_expiring_system_user_token(
     account: SocialAccount,
     *,
@@ -98,10 +114,10 @@ async def refresh_expiring_system_user_token(
         raise ValueError("now must be timezone-aware")
     if account.token_type != "SYSTEM_USER":
         return None
-    if not account.token_expires_at or account.token_expires_at - reference > timedelta(days=7):
-        return None
-    if account.token_expires_at <= reference:
+    if account.token_expires_at is not None and account.token_expires_at <= reference:
         raise HTTPException(status_code=409, detail="Instagram system-user token has expired; reconnect the account.")
+    if not system_user_token_refresh_due(account.token_type, account.token_expires_at, reference):
+        return None
     if not settings.meta_app_id or not settings.meta_app_secret:
         raise HTTPException(status_code=503, detail="Meta token refresh is not configured.")
     try:
