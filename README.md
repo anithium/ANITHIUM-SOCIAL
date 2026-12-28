@@ -9,7 +9,7 @@ A free-first, self-hostable social media management platform. It starts as a per
 - FastAPI backend
 - PostgreSQL database with SQLAlchemy and Alembic
 - Redis-backed ARQ background jobs
-- Instagram as the first official social publishing integration
+- Instagram and Facebook Pages as the first official social publishing integrations; LinkedIn and X are planned
 
 ## Current foundation
 
@@ -24,6 +24,8 @@ A free-first, self-hostable social media management platform. It starts as a per
 - Social account, post, platform variant and publishing job tables
 - Instagram Unified Login foundation with signed state validation, Meta Graph token exchange, assigned-account discovery, encrypted system-user token storage and workspace-scoped account records
 - Social account connection settings page and workspace-scoped account listing API
+- Facebook Pages OAuth with one-time signed state, verified Page permissions, `CREATE_CONTENT` task filtering and encrypted Page token storage
+- Facebook Page publishing for text-only posts, JPEG/PNG images and MP4 videos, including scheduled publishing and retry support
 - Async SQLAlchemy session management
 - Initial Alembic schema migration
 - ARQ worker with a registered baseline task
@@ -50,6 +52,9 @@ docker compose exec api alembic upgrade head
 - `GET /api/v1/auth/me` — return the authenticated user
 - `GET /api/v1/integrations/instagram/connect?workspace_id=...` — begin Meta Unified Login for a workspace
 - `GET /api/v1/integrations/instagram/callback` — validate signed OAuth state, exchange the authorization code, discover shared Instagram assets, encrypt and save account tokens
+- `GET /api/v1/integrations/facebook/connect?workspace_id=...` — begin Facebook Login for Page access
+- `GET /api/v1/integrations/facebook/callback` — verify Facebook permissions, discover Pages with `CREATE_CONTENT`, and encrypt/save Page tokens
+- `GET /api/v1/platforms` — return platform capability and rollout status
 - `GET /api/v1/workspaces/{workspace_id}/social-accounts` — list connected accounts without exposing credentials
 - `GET /api/v1/workspaces` — list only workspaces the user belongs to
 - `POST /api/v1/workspaces` — create a workspace for the authenticated user
@@ -85,3 +90,14 @@ See [Development](docs/DEVELOPMENT.md) and [Architecture](docs/ARCHITECTURE.md).
 ## Security
 
 Never commit real credentials or access tokens. Use official platform APIs only. Do not expose local development services directly to the public internet.
+
+
+### Facebook Pages setup
+
+Facebook Page connection and publishing use the existing Meta app credentials plus a separate callback URL. Set `META_FACEBOOK_REDIRECT_URI` in `.env` to the exact public HTTPS callback URL used by your Meta app (for local testing, use your active HTTPS tunnel hostname):
+
+```env
+META_FACEBOOK_REDIRECT_URI=https://YOUR_PUBLIC_API_HOST/api/v1/integrations/facebook/callback
+```
+
+In the Meta Developer dashboard, enable Facebook Login for the app and add that exact URL under the valid OAuth redirect URIs. Request `pages_show_list`, `pages_read_engagement`, and `pages_manage_posts`; Meta must grant these permissions to the app. The authorizing Facebook user must have the Page's `CREATE_CONTENT` task. Only eligible Pages are saved. Facebook publishing currently supports text-only posts, one JPEG/PNG image, or one MP4 video per post. Facebook analytics and broader multi-platform composer support are still in progress, so Facebook remains in the publishing beta stage.
