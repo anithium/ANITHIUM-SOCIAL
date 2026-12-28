@@ -42,3 +42,22 @@ def test_attempt_history_is_bounded_to_fifty_events() -> None:
 
     assert len(job.attempt_history) == 50
     assert job.attempt_history[0]["event"] == "event_5"
+
+
+
+def test_publishing_retry_respects_numeric_provider_retry_after() -> None:
+    assert publishing_retry_delay_seconds(1, "180") == 180
+    assert publishing_retry_delay_seconds(3, "30") == 240
+
+
+def test_publishing_retry_respects_http_date_retry_after() -> None:
+    from datetime import datetime, timezone
+
+    retry_at = "Mon, 28 Dec 2026 13:25:00 GMT"
+    now = datetime(2026, 12, 28, 13, 20, tzinfo=timezone.utc)
+
+    assert publishing_retry_delay_seconds(1, retry_at, now=now) == 300
+
+
+def test_publishing_retry_ignores_invalid_retry_after() -> None:
+    assert publishing_retry_delay_seconds(1, "not-a-date") == 60
