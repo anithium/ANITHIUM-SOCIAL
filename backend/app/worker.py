@@ -11,7 +11,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from app.api.routes.posts import publish_post_now
 from app.core.config import settings
-from app.db.models import InstagramInsightSnapshot, Notification, Post, PostVariant, PublishingJob, SocialAccount, User
+from app.db.models import InstagramInsightSnapshot, Notification, Post, PostVariant, PublishingJob, SocialAccount, User, Workspace
 from app.services.instagram_insights import (
     fetch_account_insights_range,
     fetch_account_profile,
@@ -19,6 +19,7 @@ from app.services.instagram_insights import (
     profile_snapshot_rows,
 )
 from app.db.session import SessionFactory
+from app.services.instagram_token_health import inspect_instagram_token, token_requires_reauthorization
 
 logger = logging.getLogger(__name__)
 
@@ -215,6 +216,55 @@ async def recover_stale_publishing_jobs(ctx: dict[str, Any]) -> dict[str, int]:
 
 
 
+async def sync_instagram_token_health(ctx: dict[str, Any]) -> dict[str, int]:
+    """Inspect active Instagram credentials and flag revoked/expired accounts for reconnection."""
+    checked = 0
+    reconnect_required = 0
+    failed = 0
+    async with SessionFactory() as db:
+        result = await db.execute(
+            select(SocialAccount)
+            .where(SocialAccount.platform == "instagram", SocialAccount.status == "active")
+            .order_by(SocialAccount.last_token_checked_at.asc().nullsfirst())
+            .limit(100)
+        )
+        accounts = result.scalars().all()
+        for account in accounts:
+            account_id = account.id
+            try:
+                metadata = await inspect_instagram_token(account)
+                now = datetime.now(timezone.utc)
+                account.token_expires_at = metadata.get("expires_at")
+                account.token_data_access_expires_at = metadata.get("data_access_expires_at")
+                account.last_token_checked_at = now
+                if metadata.get("scopes") is not None:
+                    account.scopes = metadata["scopes"]
+                if token_requires_reauthorization(metadata, now):
+                    account.status = "reauth_required"
+                    workspace = await db.get(Workspace, account.workspace_id)
+                    if workspace is not None:
+                        db.add(Notification(
+                            user_id=workspace.owner_id,
+                            workspace_id=account.workspace_id,
+                            event_type="account_reauthorization_required",
+                            title="Reconnect your Instagram account",
+                            message=f"{account.account_name} authorization is expired or no longer valid. Reconnect it before publishing.",
+                        ))
+                    reconnect_required += 1
+                checked += 1
+                await db.commit()
+            except HTTPException as exc:
+                await db.rollback()
+                failed += 1
+                logger.warning("Instagram token inspection failed for account %s (HTTP %s)", account_id, exc.status_code)
+            except Exception:
+                await db.rollback()
+                failed += 1
+                logger.exception("Instagram token inspection failed for account %s", account_id)
+    return {"checked": checked, "reconnect_required": reconnect_required, "failed": failed}
+
+
+
 
 async def sync_instagram_insights(ctx: dict[str, Any]) -> dict[str, int]:
     """Collect daily profile counters and eligible Instagram insight snapshots."""
@@ -335,11 +385,13 @@ class WorkerSettings:
         process_scheduled_posts,
         recover_stale_publishing_jobs,
         sync_instagram_insights,
+        sync_instagram_token_health,
     ]
     cron_jobs = [
         cron(process_scheduled_posts, minute=set(range(60)), run_at_startup=True),
         cron(recover_stale_publishing_jobs, minute=set(range(60))),
         cron(sync_instagram_insights, hour={4}, minute={15}),
+        cron(sync_instagram_token_health, hour={5}, minute={0}),
     ]
     on_startup = startup
     on_shutdown = shutdown
