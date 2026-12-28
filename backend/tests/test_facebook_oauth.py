@@ -36,7 +36,7 @@ def test_facebook_permission_extraction_returns_verified_scopes() -> None:
             "is_valid": True,
             "scopes": ["pages_show_list", "pages_manage_posts", "pages_read_engagement", "read_insights", None],
         },
-    }) == {"pages_show_list", "pages_manage_posts", "pages_read_engagement"}
+    }) == {"pages_show_list", "pages_manage_posts", "pages_read_engagement", "read_insights"}
 
 
 @pytest.mark.parametrize(
