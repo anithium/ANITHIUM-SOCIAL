@@ -43,6 +43,8 @@ class SocialAccount(TimestampMixin, Base):
     __table_args__ = (
         UniqueConstraint("workspace_id", "platform", "provider_account_id", name="uq_social_account_provider"),
         Index("ix_social_accounts_workspace_platform", "workspace_id", "platform"),
+        Index("ix_social_accounts_insights_sync_cursor", "platform", "status", "last_insights_synced_at", "id"),
+        Index("ix_social_accounts_token_attempt_cursor", "platform", "status", "last_token_check_attempted_at", "id"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
