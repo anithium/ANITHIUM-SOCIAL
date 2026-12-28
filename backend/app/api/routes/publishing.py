@@ -8,6 +8,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import get_current_user, require_workspace_member
 from app.db.models import Post, PostVariant, PublishingJob, User
 from app.db.session import get_db
+from app.core.rate_limit import redis_client
+from redis.exceptions import RedisError
 
 router = APIRouter(
     prefix="/workspaces/{workspace_id}/publishing",
@@ -75,6 +77,16 @@ async def publishing_queue_health(
         if status not in known_statuses
     )
 
+    try:
+        worker_last_seen_at = await redis_client.get(
+            "anithium-social:worker:heartbeat"
+        )
+    except RedisError:
+        worker_last_seen_at = None
+        worker_status = "unavailable"
+    else:
+        worker_status = "healthy" if worker_last_seen_at else "unavailable"
+
     return {
         "workspace_id": str(workspace_id),
         "generated_at": now.isoformat(),
@@ -83,4 +95,8 @@ async def publishing_queue_health(
         "stale_processing": int(stale_result.scalar_one() or 0),
         "needs_attention": normalized_counts["failed"] + normalized_counts["unknown"],
         "stale_after_minutes": STALE_PROCESSING_MINUTES,
+        "worker": {
+            "status": worker_status,
+            "last_seen_at": worker_last_seen_at,
+        },
     }
