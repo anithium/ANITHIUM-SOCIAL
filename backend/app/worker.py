@@ -216,218 +216,179 @@ async def recover_stale_publishing_jobs(ctx: dict[str, Any]) -> dict[str, int]:
 
 
 
+async def _mark_instagram_account_reauthorization_required(
+    account_id: Any,
+    *,
+    reason: str,
+) -> None:
+    """Persist reconnect state and fail queued posts without holding a DB session during HTTP calls."""
+    now = datetime.now(timezone.utc)
+    async with SessionFactory() as db:
+        account = await db.get(SocialAccount, account_id)
+        if account is None or account.status != "active":
+            return
+        account.status = "reauth_required"
+        account.last_token_checked_at = now
+        workspace = await db.get(Workspace, account.workspace_id)
+        if workspace is not None:
+            db.add(Notification(
+                user_id=workspace.owner_id,
+                workspace_id=account.workspace_id,
+                event_type="account_reauthorization_required",
+                title="Reconnect your Instagram account",
+                message=f"{account.account_name} authorization needs renewal. Reconnect it before publishing.",
+            ))
+        pending = await db.execute(
+            select(PublishingJob, PostVariant, Post)
+            .join(PostVariant, PostVariant.id == PublishingJob.post_variant_id)
+            .join(Post, Post.id == PostVariant.post_id)
+            .where(
+                PostVariant.social_account_id == account_id,
+                PublishingJob.status == "scheduled",
+                Post.status == "scheduled",
+            )
+            .with_for_update(of=PublishingJob, skip_locked=True)
+        )
+        for job, variant, post in pending.all():
+            job.status = "failed"
+            job.finished_at = now
+            job.last_error = reason
+            post.status = "failed"
+            variant.status = "failed"
+            db.add(Notification(
+                user_id=post.created_by,
+                workspace_id=post.workspace_id,
+                post_id=post.id,
+                event_type="failed",
+                title="Scheduled post needs attention",
+                message="Instagram authorization needs renewal. Reconnect the account and schedule this post again.",
+            ))
+        await db.commit()
+
+
 async def sync_instagram_token_health(ctx: dict[str, Any]) -> dict[str, int]:
-    """Inspect active Instagram credentials and flag revoked/expired accounts for reconnection."""
+    """Inspect active Instagram credentials without holding DB connections during provider I/O."""
     checked = 0
     reconnect_required = 0
     failed = 0
-    async with SessionFactory() as db:
-        result = await db.execute(
-            select(SocialAccount)
+
+    # Read only IDs in the batch-selection session. Each account is then loaded,
+    # detached and its DB session closed before any request to Meta is made.
+    async with SessionFactory() as selection_db:
+        result = await selection_db.execute(
+            select(SocialAccount.id)
             .where(SocialAccount.platform == "instagram", SocialAccount.status == "active")
-            .order_by(SocialAccount.last_token_check_attempted_at.asc().nullsfirst(), SocialAccount.id.asc())
+            .order_by(
+                SocialAccount.last_token_check_attempted_at.asc().nullsfirst(),
+                SocialAccount.id.asc(),
+            )
             .limit(100)
         )
-        accounts = result.scalars().all()
-        for account in accounts:
-            account_id = account.id
-            try:
-                now = datetime.now(timezone.utc)
-                refreshed = await refresh_expiring_system_user_token(account, now=now)
-                if refreshed is not None:
-                    encrypted_token, refresh_metadata = refreshed
-                    account.access_token_encrypted = encrypted_token
-                    metadata = refresh_metadata
-                    logger.info("Refreshed Instagram system-user token for account %s", account_id)
-                else:
-                    metadata = await inspect_instagram_token(account)
-                account.token_expires_at = metadata.get("expires_at")
-                account.token_data_access_expires_at = metadata.get("data_access_expires_at")
-                account.token_type = metadata.get("token_type") or account.token_type
-                account.last_token_checked_at = now
-                if metadata.get("scopes") is not None:
-                    account.scopes = metadata["scopes"]
-                if token_requires_reauthorization(metadata, now):
-                    account.status = "reauth_required"
-                    workspace = await db.get(Workspace, account.workspace_id)
-                    if workspace is not None:
-                        db.add(Notification(
-                            user_id=workspace.owner_id,
-                            workspace_id=account.workspace_id,
-                            event_type="account_reauthorization_required",
-                            title="Reconnect your Instagram account",
-                            message=f"{account.account_name} authorization is expired or no longer valid. Reconnect it before publishing.",
-                        ))
-                    reconnect_required += 1
-                    pending = await db.execute(
-                        select(PublishingJob, PostVariant, Post)
-                        .join(PostVariant, PostVariant.id == PublishingJob.post_variant_id)
-                        .join(Post, Post.id == PostVariant.post_id)
-                        .where(
-                            PostVariant.social_account_id == account_id,
-                            PublishingJob.status == "scheduled",
-                            Post.status == "scheduled",
-                        )
-                        .with_for_update(of=PublishingJob, skip_locked=True)
-                    )
-                    for job, variant, post in pending.all():
-                        job.status = "failed"
-                        job.finished_at = now
-                        job.last_error = "Instagram account authorization is invalid. Reconnect the account, then schedule the post again."
-                        post.status = "failed"
-                        variant.status = "failed"
-                        db.add(Notification(
-                            user_id=post.created_by,
-                            workspace_id=post.workspace_id,
-                            post_id=post.id,
-                            event_type="failed",
-                            title="Scheduled post needs attention",
-                            message="Instagram authorization is no longer valid. Reconnect the account and schedule this post again.",
-                        ))
-                checked += 1
-                await db.commit()
-            except HTTPException as exc:
-                await db.rollback()
-                failed += 1
-                logger.warning("Instagram token inspection failed for account %s (HTTP %s)", account_id, exc.status_code)
-                if exc.status_code == 409:
-                    async with SessionFactory() as recovery_db:
-                        account_row = await recovery_db.get(SocialAccount, account_id)
-                        if account_row is not None and account_row.status == "active":
-                            account_row.status = "reauth_required"
-                            account_row.last_token_checked_at = datetime.now(timezone.utc)
-                            workspace = await recovery_db.get(Workspace, account_row.workspace_id)
-                            if workspace is not None:
-                                recovery_db.add(Notification(
-                                    user_id=workspace.owner_id,
-                                    workspace_id=account_row.workspace_id,
-                                    event_type="account_reauthorization_required",
-                                    title="Reconnect your Instagram account",
-                                    message=f"{account_row.account_name} authorization needs to be renewed. Reconnect it before publishing.",
-                                ))
-                            pending = await recovery_db.execute(
-                                select(PublishingJob, PostVariant, Post)
-                                .join(PostVariant, PostVariant.id == PublishingJob.post_variant_id)
-                                .join(Post, Post.id == PostVariant.post_id)
-                                .where(
-                                    PostVariant.social_account_id == account_id,
-                                    PublishingJob.status == "scheduled",
-                                    Post.status == "scheduled",
-                                )
-                                .with_for_update(of=PublishingJob, skip_locked=True)
-                            )
-                            now = datetime.now(timezone.utc)
-                            for job, variant, post in pending.all():
-                                job.status = "failed"
-                                job.finished_at = now
-                                job.last_error = "Instagram authorization needs renewal. Reconnect the account, then schedule the post again."
-                                post.status = "failed"
-                                variant.status = "failed"
-                                recovery_db.add(Notification(
-                                    user_id=post.created_by,
-                                    workspace_id=post.workspace_id,
-                                    post_id=post.id,
-                                    event_type="failed",
-                                    title="Scheduled post needs attention",
-                                    message="Instagram authorization needs renewal. Reconnect the account and schedule this post again.",
-                                ))
-                            await recovery_db.commit()
-            except Exception:
-                await db.rollback()
-                failed += 1
-                logger.exception("Instagram token inspection failed for account %s", account_id)
+        account_ids = list(result.scalars().all())
 
-            # Track every attempt separately from the last successful inspection.
-            # Transient provider errors therefore cannot starve later accounts.
+    for account_id in account_ids:
+        async with SessionFactory() as load_db:
+            account = await load_db.get(SocialAccount, account_id)
+            if account is None or account.status != "active":
+                continue
+            load_db.expunge(account)
+
+        try:
+            now = datetime.now(timezone.utc)
+            refreshed = await refresh_expiring_system_user_token(account, now=now)
+            if refreshed is not None:
+                encrypted_token, metadata = refreshed
+            else:
+                encrypted_token = None
+                metadata = await inspect_instagram_token(account)
+
+            if token_requires_reauthorization(metadata, now):
+                await _mark_instagram_account_reauthorization_required(
+                    account_id,
+                    reason="Instagram authorization is invalid. Reconnect the account, then schedule the post again.",
+                )
+                reconnect_required += 1
+            else:
+                async with SessionFactory() as save_db:
+                    current = await save_db.get(SocialAccount, account_id)
+                    if current is not None and current.status == "active":
+                        if encrypted_token is not None:
+                            current.access_token_encrypted = encrypted_token
+                        current.token_expires_at = metadata.get("expires_at")
+                        current.token_data_access_expires_at = metadata.get("data_access_expires_at")
+                        current.token_type = metadata.get("token_type") or current.token_type
+                        if metadata.get("scopes") is not None:
+                            current.scopes = metadata["scopes"]
+                        current.last_token_checked_at = now
+                        await save_db.commit()
+            checked += 1
+        except HTTPException as exc:
+            failed += 1
+            logger.warning(
+                "Instagram token inspection failed for account %s (HTTP %s)",
+                account_id,
+                exc.status_code,
+            )
+            if exc.status_code == 409:
+                await _mark_instagram_account_reauthorization_required(
+                    account_id,
+                    reason="Instagram authorization needs renewal. Reconnect the account, then schedule the post again.",
+                )
+                reconnect_required += 1
+        except Exception:
+            failed += 1
+            logger.exception("Instagram token inspection failed for account %s", account_id)
+        finally:
+            # Track every attempt, including provider errors, so one account cannot
+            # monopolize every batch. This short transaction runs after network I/O.
             async with SessionFactory() as checkpoint_db:
                 checkpoint = await checkpoint_db.get(SocialAccount, account_id)
                 if checkpoint is not None:
                     checkpoint.last_token_check_attempted_at = datetime.now(timezone.utc)
                     await checkpoint_db.commit()
+
     return {"checked": checked, "reconnect_required": reconnect_required, "failed": failed}
 
 
-
-
 async def sync_instagram_insights(ctx: dict[str, Any]) -> dict[str, int]:
-    """Collect daily profile counters and eligible Instagram insight snapshots."""
+    """Collect Instagram snapshots without holding DB connections during provider I/O."""
     today = datetime.now(timezone.utc).date()
     accounts_processed = 0
     snapshots_saved = 0
     accounts_failed = 0
 
-    async with SessionFactory() as db:
-        result = await db.execute(
-            select(SocialAccount)
+    async with SessionFactory() as selection_db:
+        result = await selection_db.execute(
+            select(SocialAccount.id)
             .where(
                 SocialAccount.platform == "instagram",
                 SocialAccount.status == "active",
             )
-            .order_by(SocialAccount.last_insights_synced_at.asc().nullsfirst(), SocialAccount.id.asc())
+            .order_by(
+                SocialAccount.last_insights_synced_at.asc().nullsfirst(),
+                SocialAccount.id.asc(),
+            )
             .limit(100)
         )
-        accounts = result.scalars().all()
+        account_ids = list(result.scalars().all())
 
-        for account in accounts:
-            account_id = account.id
+    for account_id in account_ids:
+        async with SessionFactory() as load_db:
+            account = await load_db.get(SocialAccount, account_id)
+            if account is None or account.status != "active":
+                continue
             has_insights_scope = "instagram_manage_insights" in (account.scopes or [])
-            account_succeeded = False
+            load_db.expunge(account)
 
-            # Profile counters are available independently of the Insights permission
-            # and remain useful for small accounts that cannot receive follower insights.
-            try:
-                profile = await fetch_account_profile(account)
-                profile_rows = profile_snapshot_rows(account_id, profile)
-                if profile_rows:
-                    statement = pg_insert(InstagramInsightSnapshot).values(profile_rows)
-                    statement = statement.on_conflict_do_update(
-                        constraint="uq_instagram_insight_snapshot",
-                        set_={
-                            "value": statement.excluded.value,
-                            "captured_at": statement.excluded.captured_at,
-                            "updated_at": statement.excluded.updated_at,
-                        },
-                    )
-                    await db.execute(statement)
-                    snapshots_saved += len(profile_rows)
-                await db.commit()
-                account_succeeded = True
-            except HTTPException as exc:
-                await db.rollback()
-                logger.warning(
-                    "Instagram profile snapshot skipped for account %s (HTTP %s)",
-                    account_id,
-                    exc.status_code,
-                )
-            except Exception:
-                await db.rollback()
-                logger.exception("Instagram profile snapshot failed for account %s", account_id)
-
-            if has_insights_scope:
-                try:
-                    # Re-load after a possible rollback so no expired ORM attributes are accessed.
-                    refreshed = await db.scalar(
-                        select(SocialAccount).where(SocialAccount.id == account_id)
-                    )
-                    if refreshed is None or refreshed.status != "active":
-                        raise HTTPException(status_code=409, detail="Instagram account is no longer active.")
-
-                    latest_insight_date = await db.scalar(
-                        select(func.max(InstagramInsightSnapshot.snapshot_date)).where(
-                            InstagramInsightSnapshot.account_id == account_id,
-                            InstagramInsightSnapshot.metric_name == "reach",
-                            InstagramInsightSnapshot.period == "day",
-                        )
-                    )
-                    first_sync_date = today - timedelta(days=29)
-                    backfill_start = (latest_insight_date - timedelta(days=1)) if latest_insight_date else first_sync_date
-                    since = max(backfill_start, today - timedelta(days=89))
-                    metrics = await fetch_account_insights_range(
-                        refreshed, since=since, until=today, period="day", metric_type="time_series"
-                    )
-                    insight_rows = insight_snapshot_rows(account_id, metrics)
-                    if insight_rows:
-                        statement = pg_insert(InstagramInsightSnapshot).values(insight_rows)
+        account_succeeded = False
+        try:
+            profile = await fetch_account_profile(account)
+            profile_rows = profile_snapshot_rows(account_id, profile)
+            if profile_rows:
+                async with SessionFactory() as save_db:
+                    current = await save_db.get(SocialAccount, account_id)
+                    if current is not None and current.status == "active":
+                        statement = pg_insert(InstagramInsightSnapshot).values(profile_rows)
                         statement = statement.on_conflict_do_update(
                             constraint="uq_instagram_insight_snapshot",
                             set_={
@@ -436,34 +397,82 @@ async def sync_instagram_insights(ctx: dict[str, Any]) -> dict[str, int]:
                                 "updated_at": statement.excluded.updated_at,
                             },
                         )
-                        await db.execute(statement)
-                        snapshots_saved += len(insight_rows)
-                    await db.commit()
-                    account_succeeded = True
-                except HTTPException as exc:
-                    await db.rollback()
-                    logger.warning(
-                        "Instagram insight sync skipped for account %s (HTTP %s)",
-                        account_id,
-                        exc.status_code,
+                        await save_db.execute(statement)
+                        await save_db.commit()
+                        snapshots_saved += len(profile_rows)
+            account_succeeded = True
+        except HTTPException as exc:
+            logger.warning(
+                "Instagram profile snapshot skipped for account %s (HTTP %s)",
+                account_id,
+                exc.status_code,
+            )
+        except Exception:
+            logger.exception("Instagram profile snapshot failed for account %s", account_id)
+
+        if has_insights_scope:
+            try:
+                async with SessionFactory() as range_db:
+                    latest_insight_date = await range_db.scalar(
+                        select(func.max(InstagramInsightSnapshot.snapshot_date)).where(
+                            InstagramInsightSnapshot.account_id == account_id,
+                            InstagramInsightSnapshot.metric_name == "reach",
+                            InstagramInsightSnapshot.period == "day",
+                        )
                     )
-                except Exception:
-                    await db.rollback()
-                    logger.exception("Instagram insight sync failed for account %s", account_id)
+                first_sync_date = today - timedelta(days=29)
+                backfill_start = (
+                    latest_insight_date - timedelta(days=1)
+                    if latest_insight_date
+                    else first_sync_date
+                )
+                since = max(backfill_start, today - timedelta(days=89))
+                metrics = await fetch_account_insights_range(
+                    account,
+                    since=since,
+                    until=today,
+                    period="day",
+                    metric_type="time_series",
+                )
+                insight_rows = insight_snapshot_rows(account_id, metrics)
+                if insight_rows:
+                    async with SessionFactory() as save_db:
+                        current = await save_db.get(SocialAccount, account_id)
+                        if current is not None and current.status == "active":
+                            statement = pg_insert(InstagramInsightSnapshot).values(insight_rows)
+                            statement = statement.on_conflict_do_update(
+                                constraint="uq_instagram_insight_snapshot",
+                                set_={
+                                    "value": statement.excluded.value,
+                                    "captured_at": statement.excluded.captured_at,
+                                    "updated_at": statement.excluded.updated_at,
+                                },
+                            )
+                            await save_db.execute(statement)
+                            await save_db.commit()
+                            snapshots_saved += len(insight_rows)
+                account_succeeded = True
+            except HTTPException as exc:
+                logger.warning(
+                    "Instagram insight sync skipped for account %s (HTTP %s)",
+                    account_id,
+                    exc.status_code,
+                )
+            except Exception:
+                logger.exception("Instagram insight sync failed for account %s", account_id)
 
-            # Advance the account's sync cursor even after a provider error so one
-            # failing account cannot monopolize every batch. A crashed worker leaves
-            # untouched accounts at the front of the queue for the next run.
-            async with SessionFactory() as checkpoint_db:
-                checkpoint = await checkpoint_db.get(SocialAccount, account_id)
-                if checkpoint is not None:
-                    checkpoint.last_insights_synced_at = datetime.now(timezone.utc)
-                    await checkpoint_db.commit()
+        # Always advance the attempt cursor after processing so provider failures
+        # cannot starve later accounts in the rotating batch.
+        async with SessionFactory() as checkpoint_db:
+            checkpoint = await checkpoint_db.get(SocialAccount, account_id)
+            if checkpoint is not None:
+                checkpoint.last_insights_synced_at = datetime.now(timezone.utc)
+                await checkpoint_db.commit()
 
-            if account_succeeded:
-                accounts_processed += 1
-            else:
-                accounts_failed += 1
+        if account_succeeded:
+            accounts_processed += 1
+        else:
+            accounts_failed += 1
 
     return {
         "accounts_processed": accounts_processed,
