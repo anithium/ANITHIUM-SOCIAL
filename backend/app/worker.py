@@ -420,11 +420,42 @@ def stale_job_cutoff(now: datetime | None = None) -> datetime:
     return reference.astimezone(timezone.utc) - timedelta(minutes=20)
 
 
+def reconcile_stale_publishing_job(
+    job: PublishingJob,
+    variant: PostVariant,
+    post: Post,
+    *,
+    now: datetime,
+) -> str:
+    """Preserve a publish confirmation committed just before stale recovery ran."""
+    if post.status == "published":
+        job.status = "published"
+        job.finished_at = post.published_at or now
+        job.last_error = None
+        variant.status = "published"
+        append_publishing_attempt_event(job, "published", occurred_at=job.finished_at)
+        return "published"
+
+    job.status = "unknown"
+    job.last_error = (
+        "Worker did not confirm the publishing result before its recovery timeout. "
+        "Check Instagram before attempting another publish."
+    )
+    job.finished_at = now
+    append_publishing_attempt_event(job, "unknown", occurred_at=now)
+    if variant.status != "published":
+        variant.status = "unknown"
+    if post.status != "published":
+        post.status = "unknown"
+    return "unknown"
+
+
 @track_worker_job("stale-job-recovery")
 async def recover_stale_publishing_jobs(ctx: dict[str, Any]) -> dict[str, int]:
-    """Mark abandoned in-flight publishes as unknown; never retry uncertain provider outcomes."""
+    """Reconcile abandoned jobs without overwriting a publish already confirmed in the DB."""
     cutoff = stale_job_cutoff()
     recovered = 0
+    reconciled_published = 0
     async with SessionFactory() as db:
         result = await db.execute(
             select(PublishingJob, PostVariant, Post)
@@ -442,20 +473,30 @@ async def recover_stale_publishing_jobs(ctx: dict[str, Any]) -> dict[str, int]:
         stale_jobs = result.all()
         now = datetime.now(timezone.utc)
         for job, variant, post in stale_jobs:
-            job.status = "unknown"
-            job.last_error = (
-                "Worker did not confirm the publishing result before its recovery timeout. "
-                "Check Instagram before attempting another publish."
+            outcome = reconcile_stale_publishing_job(
+                job, variant, post, now=now
             )
-            job.finished_at = now
-            append_publishing_attempt_event(job, "unknown", occurred_at=now)
-            variant.status = "unknown"
-            post.status = "unknown"
-            db.add(Notification(user_id=post.created_by, workspace_id=post.workspace_id, post_id=post.id, event_type="unknown", title="Publishing result needs checking", message="The worker stopped before confirming this post. Check Instagram before retrying."))
-            recovered += 1
-        if recovered:
+            if outcome == "published":
+                reconciled_published += 1
+                event_type = "published"
+                title = "Post published"
+                message = "Instagram confirmed this post before stale-job recovery completed."
+            else:
+                recovered += 1
+                event_type = "unknown"
+                title = "Publishing result needs checking"
+                message = "The worker stopped before confirming this post. Check Instagram before retrying."
+            db.add(Notification(
+                user_id=post.created_by,
+                workspace_id=post.workspace_id,
+                post_id=post.id,
+                event_type=event_type,
+                title=title,
+                message=message,
+            ))
+        if stale_jobs:
             await db.commit()
-    return {"recovered": recovered}
+    return {"recovered": recovered, "reconciled_published": reconciled_published}
 
 
 
