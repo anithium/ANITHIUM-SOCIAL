@@ -161,7 +161,7 @@ export default function AccountsPage() {
                 <div className="flex items-center justify-between gap-2">
                   <h3 className="font-semibold text-slate-900">{platform.name}</h3>
                   <span className={platform.status === "available" ? "rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700" : "rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-500"}>
-                    {platform.status === "available" ? "Available" : platform.status === "setup" ? "Publishing beta" : "Coming soon"}
+                    {platform.status === "available" ? "Available" : platform.status === "setup" ? (platform.key === "linkedin" ? "Connection beta" : "Publishing beta") : "Coming soon"}
                   </span>
                 </div>
                 <p className="mt-2 min-h-10 text-xs leading-5 text-slate-500">{platform.notes}</p>
