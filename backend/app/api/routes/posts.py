@@ -302,6 +302,22 @@ async def retry_failed_publishing_job(
 ) -> dict[str, object]:
     """Queue a definite failed job for one manual retry; unknown outcomes stay blocked."""
     await require_workspace_role(workspace_id, user, db, {"owner", "editor"})
+    # Use the same Post -> PublishingJob lock order as post state transitions.
+    # This prevents retry from validating stale approval/status while an edit or
+    # review operation is changing the post, and avoids lock-order inversions.
+    post_lock = await db.execute(
+        select(Post.id)
+        .join(PostVariant, PostVariant.post_id == Post.id)
+        .join(PublishingJob, PublishingJob.post_variant_id == PostVariant.id)
+        .where(
+            PublishingJob.id == job_id,
+            Post.workspace_id == workspace_id,
+        )
+        .with_for_update(of=Post)
+    )
+    if post_lock.scalar_one_or_none() is None:
+        raise HTTPException(status_code=404, detail="Publishing job not found")
+
     result = await db.execute(
         select(PublishingJob, PostVariant, Post, SocialAccount)
         .join(PostVariant, PostVariant.id == PublishingJob.post_variant_id)
