@@ -1,3 +1,5 @@
+import asyncio
+
 import pytest
 from pydantic import ValidationError
 
@@ -26,8 +28,7 @@ def test_post_caption_is_limited_to_twenty_thousand_characters() -> None:
         PostUpdateRequest(caption="x" * 20_001)
 
 
-@pytest.mark.asyncio
-async def test_claim_post_for_publishing_returns_true_when_atomic_update_claims_row() -> None:
+def test_claim_post_for_publishing_returns_true_when_atomic_update_claims_row() -> None:
     from unittest.mock import AsyncMock, Mock
     from uuid import uuid4
 
@@ -38,14 +39,13 @@ async def test_claim_post_for_publishing_returns_true_when_atomic_update_claims_
     db = Mock()
     db.execute = AsyncMock(return_value=result)
 
-    claimed = await claim_post_for_publishing(uuid4(), uuid4(), db)
+    claimed = asyncio.run(claim_post_for_publishing(uuid4(), uuid4(), db))
 
     assert claimed is True
     db.execute.assert_awaited_once()
 
 
-@pytest.mark.asyncio
-async def test_claim_post_for_publishing_returns_false_when_another_request_won() -> None:
+def test_claim_post_for_publishing_returns_false_when_another_request_won() -> None:
     from unittest.mock import AsyncMock, Mock
     from uuid import uuid4
 
@@ -56,7 +56,7 @@ async def test_claim_post_for_publishing_returns_false_when_another_request_won(
     db = Mock()
     db.execute = AsyncMock(return_value=result)
 
-    claimed = await claim_post_for_publishing(uuid4(), uuid4(), db)
+    claimed = asyncio.run(claim_post_for_publishing(uuid4(), uuid4(), db))
 
     assert claimed is False
     db.execute.assert_awaited_once()
