@@ -37,6 +37,9 @@ async def _meta_response_json(response: httpx.Response, operation: str) -> dict[
         raise HTTPException(status_code=502, detail=f"Meta returned an unexpected response during {operation}.")
 
     error = payload.get("error")
+    if response.status_code == 429:
+        raise HTTPException(status_code=429, detail=f"Meta rate limit reached during {operation}. The request was rejected; it can be retried safely.")
+
     if response.is_error or isinstance(error, dict):
         if isinstance(error, dict):
             code = error.get("code")
