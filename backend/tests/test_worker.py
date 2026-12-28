@@ -112,3 +112,57 @@ def test_track_worker_job_requires_arq_redis_context() -> None:
 
     with pytest.raises(RuntimeError, match="Redis connection is missing"):
         asyncio.run(job({}))
+
+
+
+def test_stale_recovery_preserves_a_publish_already_confirmed_in_database() -> None:
+    from types import SimpleNamespace
+
+    from app.worker import reconcile_stale_publishing_job
+
+    now = datetime(2026, 12, 28, 12, 0, tzinfo=timezone.utc)
+    job = SimpleNamespace(
+        status="processing",
+        finished_at=None,
+        last_error="old error",
+        attempts=1,
+        attempt_history=[],
+    )
+    variant = SimpleNamespace(status="publishing")
+    post = SimpleNamespace(status="published", published_at=now)
+
+    outcome = reconcile_stale_publishing_job(job, variant, post, now=now)
+
+    assert outcome == "published"
+    assert job.status == "published"
+    assert job.finished_at == now
+    assert job.last_error is None
+    assert variant.status == "published"
+    assert post.status == "published"
+    assert job.attempt_history[-1]["event"] == "published"
+
+
+def test_stale_recovery_marks_unconfirmed_publish_unknown_without_retrying() -> None:
+    from types import SimpleNamespace
+
+    from app.worker import reconcile_stale_publishing_job
+
+    now = datetime(2026, 12, 28, 12, 0, tzinfo=timezone.utc)
+    job = SimpleNamespace(
+        status="processing",
+        finished_at=None,
+        last_error=None,
+        attempts=2,
+        attempt_history=[],
+    )
+    variant = SimpleNamespace(status="publishing")
+    post = SimpleNamespace(status="publishing", published_at=None)
+
+    outcome = reconcile_stale_publishing_job(job, variant, post, now=now)
+
+    assert outcome == "unknown"
+    assert job.status == "unknown"
+    assert job.finished_at == now
+    assert variant.status == "unknown"
+    assert post.status == "unknown"
+    assert job.attempt_history[-1]["event"] == "unknown"
