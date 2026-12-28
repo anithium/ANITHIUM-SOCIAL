@@ -1,0 +1,55 @@
+from app.services.platform_registry import (
+    PLATFORMS,
+    get_platform_definition,
+    is_platform_integration_available,
+    list_platform_definitions,
+)
+
+
+def test_platform_registry_has_unique_stable_keys() -> None:
+    keys = [platform.key for platform in PLATFORMS]
+    assert len(keys) == len(set(keys))
+    assert keys == ["instagram", "facebook", "linkedin", "x"]
+
+
+def test_only_instagram_is_advertised_as_available_until_adapters_exist() -> None:
+    available = [platform.key for platform in PLATFORMS if platform.status == "available"]
+    assert available == ["instagram"]
+    assert is_platform_integration_available("instagram") is True
+    assert is_platform_integration_available("facebook") is False
+    assert is_platform_integration_available("linkedin") is False
+    assert is_platform_integration_available("x") is False
+
+
+def test_platform_lookup_is_case_insensitive_and_handles_unknown_values() -> None:
+    assert get_platform_definition("FACEBOOK").key == "facebook"
+    assert get_platform_definition(" unknown ") is None
+
+
+def test_facebook_is_modelled_as_pages_not_personal_profiles() -> None:
+    facebook = get_platform_definition("facebook")
+    assert facebook is not None
+    assert facebook.account_targets == ("page",)
+    assert "personal-profile publishing is not included" in facebook.notes
+
+
+def test_linkedin_support_discloses_provider_access_dependency() -> None:
+    linkedin = get_platform_definition("linkedin")
+    assert linkedin is not None
+    assert linkedin.account_targets == ("person", "organization")
+    assert "product access" in linkedin.notes
+
+
+def test_x_support_discloses_api_tier_and_cost_dependency() -> None:
+    platform = get_platform_definition("x")
+    assert platform is not None
+    assert "quotas and costs" in platform.notes
+
+
+def test_public_platform_catalogue_contains_no_credentials() -> None:
+    payload = list_platform_definitions()
+    assert len(payload) == 4
+    assert all("access_token" not in item for item in payload)
+    assert all("client_secret" not in item for item in payload)
+    assert payload[0]["status"] == "available"
+    assert payload[1]["status"] == "planned"
