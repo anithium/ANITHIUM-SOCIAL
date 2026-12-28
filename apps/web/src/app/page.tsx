@@ -13,7 +13,8 @@ type NotificationItem = { id: string; event_type: string; title: string; message
 type NotificationResponse = { items: NotificationItem[]; unread_count: number };
 type DashboardAnalytics = { posts: { total: number; draft: number; scheduled: number; published: number; failed: number; unknown: number; pending_approvals: number }; publishing: { total_jobs: number; published: number; failed: number; scheduled: number; unknown: number } };
 type DashboardAccount = { id: string; platform: string; status: string };
-type WorkerJobState = { last_status?: string; last_started_at?: string; last_finished_at?: string; last_duration_ms?: string; last_error?: string };\ntype PublishingQueueHealth = { jobs_by_status: Record<string, number>; overdue_scheduled: number; stale_processing: number; needs_attention: number; stale_after_minutes: number; generated_at: string; worker: { status: "healthy" | "unavailable"; last_seen_at: string | null; jobs: Record<string, WorkerJobState> } };
+type WorkerJobState = { last_status?: string; last_started_at?: string; last_finished_at?: string; last_duration_ms?: string; last_error?: string };
+type PublishingQueueHealth = { jobs_by_status: Record<string, number>; overdue_scheduled: number; stale_processing: number; needs_attention: number; stale_after_minutes: number; generated_at: string; worker: { status: "healthy" | "unavailable"; last_seen_at: string | null; jobs: Record<string, WorkerJobState> } };
 
 function MetricCard({ label, value, hint }: { label: string; value: string; hint: string }) {
   return <div className="metric-card">
