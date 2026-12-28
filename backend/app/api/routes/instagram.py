@@ -11,7 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from redis.exceptions import RedisError
 
-from app.api.deps import get_current_user, require_workspace_member
+from app.api.deps import get_current_user, require_workspace_role
 from app.core.config import settings
 from app.core.security import encrypt_secret
 from app.core.rate_limit import redis_client
@@ -107,7 +107,7 @@ async def connect_instagram(
         )
     if not settings.app_encryption_key:
         raise HTTPException(status_code=503, detail="Secure token encryption is not configured.")
-    await require_workspace_member(workspace_id, user, db)
+    await require_workspace_role(workspace_id, user, db, {"owner"})
 
     state = _state_serializer().dumps(
         {"user_id": str(user.id), "workspace_id": str(workspace_id)}
@@ -152,7 +152,7 @@ async def instagram_callback(
     user = await db.get(User, state_user_id)
     if user is None or not user.is_active:
         raise HTTPException(status_code=403, detail="The account that started Instagram authorization is unavailable.")
-    await require_workspace_member(workspace_id, user, db)
+    await require_workspace_role(workspace_id, user, db, {"owner"})
 
     if not settings.meta_app_id or not settings.meta_app_secret or not settings.meta_login_config_id:
         raise HTTPException(status_code=503, detail="Instagram Unified Login is not fully configured.")
