@@ -34,6 +34,7 @@ async def list_social_accounts(
             "status": account.status,
             "token_expires_at": account.token_expires_at,
             "token_data_access_expires_at": account.token_data_access_expires_at,
+            "token_type": account.token_type,
             "last_token_checked_at": account.last_token_checked_at,
             "scopes": account.scopes,
             "created_at": account.created_at,
@@ -86,6 +87,7 @@ async def disconnect_social_account(
     account.refresh_token_encrypted = None
     account.token_expires_at = None
     account.token_data_access_expires_at = None
+    account.token_type = None
     account.last_token_checked_at = None
     await db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
