@@ -13,6 +13,7 @@ type NotificationItem = { id: string; event_type: string; title: string; message
 type NotificationResponse = { items: NotificationItem[]; unread_count: number };
 type DashboardAnalytics = { posts: { total: number; draft: number; scheduled: number; published: number; failed: number; unknown: number; pending_approvals: number }; publishing: { total_jobs: number; published: number; failed: number; scheduled: number; unknown: number } };
 type DashboardAccount = { id: string; platform: string; status: string };
+type PublishingQueueHealth = { jobs_by_status: Record<string, number>; overdue_scheduled: number; stale_processing: number; needs_attention: number; stale_after_minutes: number; generated_at: string };
 
 function MetricCard({ label, value, hint }: { label: string; value: string; hint: string }) {
   return <div className="metric-card">
@@ -40,6 +41,9 @@ export default function Home() {
   const [connectedChannels, setConnectedChannels] = useState(0);
   const [pendingApprovals, setPendingApprovals] = useState(0);
   const [statsLoading, setStatsLoading] = useState(false);
+  const [queueHealth, setQueueHealth] = useState<PublishingQueueHealth | null>(null);
+  const [queueLoading, setQueueLoading] = useState(false);
+  const [queueError, setQueueError] = useState("");
 
   useEffect(() => {
     let active = true;
@@ -82,6 +86,18 @@ export default function Home() {
         setPendingApprovals(0);
       }
     }).finally(() => { if (active) setStatsLoading(false); });
+    return () => { active = false; };
+  }, [activeWorkspaceId]);
+
+  useEffect(() => {
+    if (!activeWorkspaceId) return;
+    let active = true;
+    setQueueLoading(true);
+    setQueueError("");
+    apiRequest<PublishingQueueHealth>(`/workspaces/${activeWorkspaceId}/publishing/health`)
+      .then((data) => { if (active) setQueueHealth(data); })
+      .catch((error) => { if (active) { setQueueHealth(null); setQueueError(error instanceof Error ? error.message : "Queue health is unavailable."); } })
+      .finally(() => { if (active) setQueueLoading(false); });
     return () => { active = false; };
   }, [activeWorkspaceId]);
 
@@ -204,6 +220,28 @@ export default function Home() {
         <MetricCard label="Failed posts" value={statsLoading ? "…" : String(dashboardStats?.publishing.failed ?? 0)} hint="Jobs requiring attention" />
         <MetricCard label="Pending approvals" value={statsLoading ? "…" : String(pendingApprovals)} hint="Posts waiting for review" />
       </div>
+      <section className="panel-card mt-7 p-6" aria-labelledby="publishing-health-title">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div><h2 id="publishing-health-title" className="font-semibold">Publishing queue health</h2><p className="mt-1 text-sm text-[var(--muted)]">Monitor scheduled jobs and publishing tasks that may need attention.</p></div>
+          {queueHealth && <span className="text-xs text-[var(--muted)]">Updated {new Date(queueHealth.generated_at).toLocaleTimeString()}</span>}
+        </div>
+        {queueLoading ? <p className="mt-5 text-sm text-[var(--muted)]">Checking publishing queue…</p> : queueError ? <p className="mt-5 text-sm text-rose-600" role="status">{queueError}</p> : queueHealth ? <>
+          <div className="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            {[
+              ["Scheduled", queueHealth.jobs_by_status.scheduled ?? 0],
+              ["Processing", queueHealth.jobs_by_status.processing ?? 0],
+              ["Overdue", queueHealth.overdue_scheduled],
+              ["Stuck jobs", queueHealth.stale_processing],
+            ].map(([label, value]) => <div key={label} className="rounded-xl border border-slate-100 bg-slate-50/70 p-4"><p className="text-xs text-[var(--muted)]">{label}</p><p className="mt-2 text-2xl font-semibold">{value}</p></div>)}
+          </div>
+          <div className="mt-4 flex flex-wrap items-center gap-3 text-xs">
+            <span className={`rounded-full px-3 py-1.5 font-semibold ${queueHealth.needs_attention > 0 || queueHealth.overdue_scheduled > 0 || queueHealth.stale_processing > 0 ? "bg-amber-50 text-amber-700" : "bg-emerald-50 text-emerald-700"}`}>
+              {queueHealth.needs_attention + queueHealth.overdue_scheduled + queueHealth.stale_processing > 0 ? "Attention recommended" : "Queue looks healthy"}
+            </span>
+            <span className="text-[var(--muted)]">{queueHealth.needs_attention} failed/unknown jobs · stale threshold {queueHealth.stale_after_minutes} min</span>
+          </div>
+        </> : <p className="mt-5 text-sm text-[var(--muted)]">Queue health data is not available yet.</p>}
+      </section>
       <div className="mt-7 grid gap-5 xl:grid-cols-[1.5fr_1fr]">
         <div className="panel-card p-6">
           <h2 className="font-semibold">Your next steps</h2><p className="mt-1 text-sm text-[var(--muted)]">A few things to get your publishing workflow ready.</p>
