@@ -36,7 +36,6 @@ def test_stale_job_cutoff_rejects_naive_datetime() -> None:
         stale_job_cutoff(datetime(2026, 12, 28, 2, 0))
 
 
-
 class FakeRedis:
     def __init__(self):
         self.hashes = {}
@@ -125,7 +124,6 @@ def test_track_worker_job_requires_arq_redis_context() -> None:
         asyncio.run(job({}))
 
 
-
 def test_stale_recovery_preserves_a_publish_already_confirmed_in_database() -> None:
     from types import SimpleNamespace
 
@@ -176,4 +174,40 @@ def test_stale_recovery_marks_unconfirmed_publish_unknown_without_retrying() -> 
     assert job.finished_at == now
     assert variant.status == "unknown"
     assert post.status == "unknown"
+    assert job.attempt_history[-1]["event"] == "unknown"
+
+
+@pytest.mark.parametrize(
+    ("post_status", "variant_status", "expected_variant"),
+    [
+        ("draft", "published", "published"),
+        ("scheduled", "published", "published"),
+        ("failed", "failed", "unknown"),
+        ("publishing", "publishing", "unknown"),
+    ],
+)
+def test_stale_recovery_never_downgrades_confirmed_variant(
+    post_status, variant_status, expected_variant
+) -> None:
+    from types import SimpleNamespace
+
+    from app.worker import reconcile_stale_publishing_job
+
+    now = datetime(2026, 12, 28, 12, 0, tzinfo=timezone.utc)
+    job = SimpleNamespace(
+        status="processing",
+        finished_at=None,
+        last_error=None,
+        attempts=1,
+        attempt_history=[],
+    )
+    variant = SimpleNamespace(status=variant_status)
+    post = SimpleNamespace(status=post_status, published_at=None)
+
+    outcome = reconcile_stale_publishing_job(job, variant, post, now=now)
+
+    assert outcome == "unknown"
+    assert variant.status == expected_variant
+    assert post.status == "unknown"
+    assert job.status == "unknown"
     assert job.attempt_history[-1]["event"] == "unknown"
