@@ -66,6 +66,8 @@ async def inspect_instagram_token(account: SocialAccount) -> dict[str, Any]:
         payload = response.json()
     except ValueError:
         raise HTTPException(status_code=502, detail="Meta returned an invalid token inspection response") from None
+    if response.status_code == 429:
+        raise HTTPException(status_code=429, detail="Meta token inspection rate limit reached. Try again later.")
     if response.is_error or (isinstance(payload, dict) and "error" in payload):
         raise HTTPException(status_code=502, detail="Meta could not inspect the Instagram credential")
     try:
