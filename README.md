@@ -53,7 +53,9 @@ docker compose exec api alembic upgrade head
 - `GET /api/v1/integrations/instagram/connect?workspace_id=...` — begin Meta Unified Login for a workspace
 - `GET /api/v1/integrations/instagram/callback` — validate signed OAuth state, exchange the authorization code, discover shared Instagram assets, encrypt and save account tokens
 - `GET /api/v1/integrations/facebook/connect?workspace_id=...` — begin Facebook Login for Page access
-- `GET /api/v1/integrations/facebook/callback` — verify Facebook permissions, discover Pages with `CREATE_CONTENT`, and encrypt/save Page tokens
+- `GET /api/v1/integrations/facebook/callback` — verify Facebook permissions, discover Pages with publishing and analytics tasks, and encrypt/save Page tokens
+- `GET /api/v1/integrations/linkedin/connect?workspace_id=...` — begin LinkedIn member OAuth using OpenID Connect and Share on LinkedIn permissions
+- `GET /api/v1/integrations/linkedin/callback` — validate one-time OAuth state, exchange the authorization code, verify the member through LinkedIn UserInfo, and encrypt/save access and refresh tokens
 - `GET /api/v1/platforms` — return platform capability and rollout status
 - `GET /api/v1/workspaces/{workspace_id}/social-accounts` — list connected accounts without exposing credentials
 - `GET /api/v1/workspaces` — list only workspaces the user belongs to
@@ -101,3 +103,8 @@ META_FACEBOOK_REDIRECT_URI=https://YOUR_PUBLIC_API_HOST/api/v1/integrations/face
 ```
 
 In the Meta Developer dashboard, enable Facebook Login for the app and add that exact URL under the valid OAuth redirect URIs. Request `pages_show_list`, `pages_read_engagement`, `pages_manage_posts`, and `read_insights`; Meta must grant these permissions to the app. The authorizing Facebook user must have both `CREATE_CONTENT` and `ANALYZE` Page tasks. Only eligible Pages are saved. Facebook publishing currently supports text-only posts, one JPEG/PNG image, or one MP4 video per post. Page Insights are available through `GET /api/v1/workspaces/{workspace_id}/analytics/facebook/{account_id}` for connected Pages with the `ANALYZE` task and at least 100 Page likes. Insights require the `read_insights` permission in addition to `pages_show_list`, `pages_read_engagement`, and `pages_manage_posts`. The endpoint requests current Page-level metrics and limits date ranges to 90 days. Facebook remains in the publishing beta stage while live OAuth and publishing are verified against your Meta app.
+
+
+### LinkedIn member connection setup
+
+Configure `LINKEDIN_CLIENT_ID`, `LINKEDIN_CLIENT_SECRET`, and the exact `LINKEDIN_REDIRECT_URI` in `.env` and in your LinkedIn Developer app's Auth tab. The initial integration requests only `openid`, `profile`, `email`, and `w_member_social`. It connects a member identity and stores credentials encrypted; personal text publishing is the next implementation step. Organization Page publishing is not enabled by this member-only flow and requires the appropriate LinkedIn Community Management API product access, organization permissions, and an eligible Page role. LinkedIn API products and permissions are subject to LinkedIn approval. See [LinkedIn API access](https://learn.microsoft.com/en-us/linkedin/shared/authentication/getting-access) and [OAuth authorization code flow](https://learn.microsoft.com/en-us/linkedin/shared/authentication/authorization-code-flow).
