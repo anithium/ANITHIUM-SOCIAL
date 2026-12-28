@@ -53,9 +53,9 @@ PLATFORMS: tuple[PlatformDefinition, ...] = (
         account_targets=("page",),
         publishing_formats=("text", "image", "video"),
         supports_scheduling=True,
-        supports_analytics=False,
+        supports_analytics=True,
         supports_media=True,
-        notes="Facebook Page connection and text/image/video publishing are implemented. Analytics are not yet available; personal-profile publishing is not included.",
+        notes="Facebook Page connection, text/image/video publishing and Page-level insights are implemented. Insights require read_insights, the ANALYZE Page task and at least 100 Page likes; personal-profile publishing is not included.",
     ),
     PlatformDefinition(
         key="linkedin",
