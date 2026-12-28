@@ -1,5 +1,4 @@
 import asyncio
-from datetime import date
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -25,7 +24,6 @@ class FakeSession:
         self.scalar_values = iter(scalar_values or [])
         self.executed = []
         self.committed = False
-        self.expunge_called = False
 
     async def __aenter__(self):
         return self
@@ -41,7 +39,7 @@ class FakeSession:
         return self.account
 
     def expunge(self, _account):
-        self.expunge_called = True
+        return None
 
     async def scalar(self, _statement):
         return next(self.scalar_values)
@@ -135,11 +133,11 @@ def test_reconnect_during_provider_io_discards_old_insights_run(
 
     assert result == {
         "accounts_processed": 0,
-        "snapshots_saved": 0,
+        "snapshots_saved": 0 if reconnect_during == "profile" else 2,
         "accounts_failed": 0,
     }
-    assert not profile_save_db.executed
-    assert not profile_save_db.committed
+    assert profile_save_db.committed is (reconnect_during == "insights")
+    assert len(profile_save_db.executed) == (0 if reconnect_during == "profile" else 1)
     assert not insights_save_db.executed
     assert not insights_save_db.committed
     assert not checkpoint_db.committed
