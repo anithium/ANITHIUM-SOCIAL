@@ -31,6 +31,18 @@ def account_token_snapshot_matches(current: SocialAccount, inspected: SocialAcco
     return current.access_token_encrypted == inspected.access_token_encrypted
 
 
+def token_health_checkpoint_is_current(
+    current: SocialAccount | None,
+    inspected: SocialAccount,
+) -> bool:
+    """Only advance an attempt cursor for the same active credential we inspected."""
+    return (
+        current is not None
+        and current.status == "active"
+        and account_token_snapshot_matches(current, inspected)
+    )
+
+
 def publishing_retry_delay_seconds(
     attempts: int,
     retry_after: str | None = None,
@@ -733,7 +745,7 @@ async def sync_instagram_token_health(ctx: dict[str, Any]) -> dict[str, int]:
             # monopolize every batch. This short transaction runs after network I/O.
             async with SessionFactory() as checkpoint_db:
                 checkpoint = await checkpoint_db.get(SocialAccount, account_id)
-                if checkpoint is not None:
+                if token_health_checkpoint_is_current(checkpoint, account):
                     checkpoint.last_token_check_attempted_at = datetime.now(timezone.utc)
                     await checkpoint_db.commit()
 
