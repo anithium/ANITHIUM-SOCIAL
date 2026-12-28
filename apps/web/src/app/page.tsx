@@ -13,7 +13,7 @@ type NotificationItem = { id: string; event_type: string; title: string; message
 type NotificationResponse = { items: NotificationItem[]; unread_count: number };
 type DashboardAnalytics = { posts: { total: number; draft: number; scheduled: number; published: number; failed: number; unknown: number; pending_approvals: number }; publishing: { total_jobs: number; published: number; failed: number; scheduled: number; unknown: number } };
 type DashboardAccount = { id: string; platform: string; status: string };
-type WorkerJobState = { last_status?: string; last_started_at?: string; last_finished_at?: string; last_duration_ms?: string; last_error?: string };
+type WorkerJobState = { last_status?: string; last_started_at?: string; last_finished_at?: string; last_duration_ms?: string; last_error?: string; is_stale?: string };
 type PublishingQueueHealth = { jobs_by_status: Record<string, number>; overdue_scheduled: number; stale_processing: number; needs_attention: number; stale_after_minutes: number; generated_at: string; worker: { status: "healthy" | "unavailable"; last_seen_at: string | null; jobs: Record<string, WorkerJobState> } };
 
 function MetricCard({ label, value, hint }: { label: string; value: string; hint: string }) {
@@ -265,8 +265,9 @@ export default function Home() {
                 "instagram-token-health": "Instagram token health",
               };
               const status = state.last_status || "never_run";
-              const statusLabel = status === "succeeded" ? "Succeeded" : status === "failed" ? "Failed" : status === "running" ? "Running" : status === "never_run" ? "Never run" : status;
-              const statusClass = status === "succeeded" ? "bg-emerald-50 text-emerald-700" : status === "failed" ? "bg-rose-50 text-rose-700" : status === "running" ? "bg-blue-50 text-blue-700" : "bg-slate-100 text-slate-600";
+              const isStale = status === "running" && state.is_stale === "true";
+              const statusLabel = isStale ? "Possibly stuck" : status === "succeeded" ? "Succeeded" : status === "failed" ? "Failed" : status === "running" ? "Running" : status === "never_run" ? "Never run" : status;
+              const statusClass = isStale ? "bg-amber-50 text-amber-700" : status === "succeeded" ? "bg-emerald-50 text-emerald-700" : status === "failed" ? "bg-rose-50 text-rose-700" : status === "running" ? "bg-blue-50 text-blue-700" : "bg-slate-100 text-slate-600";
               const lastRun = status === "running"
                 ? state.last_started_at
                 : state.last_finished_at || state.last_started_at;
@@ -280,6 +281,7 @@ export default function Home() {
                     {lastRun ? `Last activity ${new Date(lastRun).toLocaleString()}` : "No execution recorded yet"}
                     {status !== "running" && state.last_duration_ms ? ` · ${(Number(state.last_duration_ms) / 1000).toFixed(1)}s` : ""}
                   </p>
+                  {isStale && <p className="mt-1 text-[11px] text-amber-700">No completion recorded for over 15 minutes. Check worker logs before taking action.</p>}
                   {status === "failed" && state.last_error && <p className="mt-1 text-[11px] text-rose-600">Error type: {state.last_error}</p>}
                 </div>
               );
