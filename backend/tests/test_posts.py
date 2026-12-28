@@ -75,3 +75,16 @@ def test_meta_response_json_classifies_non_json_rate_limit_as_retryable() -> Non
 
     assert exc.value.status_code == 429
     assert "retried safely" in exc.value.detail
+
+
+
+def test_meta_response_json_preserves_retry_after_for_rate_limits() -> None:
+    from app.api.routes.posts import _meta_response_json
+
+    response = httpx.Response(429, headers={"Retry-After": "120"}, text="rate limited")
+
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(_meta_response_json(response, "media container creation"))
+
+    assert exc.value.status_code == 429
+    assert exc.value.headers == {"Retry-After": "120"}
