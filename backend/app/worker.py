@@ -87,14 +87,47 @@ def redis_singleton_job(lock_name: str):
     return decorator
 
 
-async def startup(_: dict[str, Any]) -> None:
-    """Initialize worker resources."""
-    return None
+WORKER_HEARTBEAT_KEY = "anithium-social:worker:heartbeat"
+WORKER_HEARTBEAT_INTERVAL_SECONDS = 15
+WORKER_HEARTBEAT_TTL_SECONDS = 45
 
 
-async def shutdown(_: dict[str, Any]) -> None:
-    """Close worker resources."""
-    return None
+async def _worker_heartbeat_loop(redis: Any) -> None:
+    """Refresh a short-lived Redis key while this ARQ worker process is alive."""
+    while True:
+        try:
+            await redis.set(
+                WORKER_HEARTBEAT_KEY,
+                datetime.now(timezone.utc).isoformat(),
+                ex=WORKER_HEARTBEAT_TTL_SECONDS,
+            )
+        except Exception:
+            logger.exception("Could not refresh worker heartbeat")
+        await asyncio.sleep(WORKER_HEARTBEAT_INTERVAL_SECONDS)
+
+
+async def startup(ctx: dict[str, Any]) -> None:
+    """Start a heartbeat independent of scheduled publishing jobs."""
+    redis = ctx.get("redis")
+    if redis is None:
+        raise RuntimeError("ARQ Redis connection is missing from worker context")
+    await redis.set(
+        WORKER_HEARTBEAT_KEY,
+        datetime.now(timezone.utc).isoformat(),
+        ex=WORKER_HEARTBEAT_TTL_SECONDS,
+    )
+    ctx["worker_heartbeat_task"] = asyncio.create_task(_worker_heartbeat_loop(redis))
+
+
+async def shutdown(ctx: dict[str, Any]) -> None:
+    """Stop the heartbeat task; Redis TTL expires the key after shutdown."""
+    task = ctx.get("worker_heartbeat_task")
+    if task is not None:
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
 
 
 async def worker_health_check(_: dict[str, Any]) -> dict[str, str]:
