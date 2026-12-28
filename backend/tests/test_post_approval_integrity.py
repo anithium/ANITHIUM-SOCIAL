@@ -1,5 +1,7 @@
 from types import SimpleNamespace
 
+import asyncio
+
 import pytest
 
 from app.api.routes.posts import invalidate_post_approval
@@ -68,32 +70,34 @@ def test_publish_requires_approval_when_workspace_policy_is_enabled(required, st
 
     assert post_approval_allows_publish(required, status) is expected
 
-@pytest.mark.asyncio
-async def test_workspace_post_lookup_locks_row_for_state_transitions() -> None:
-    from uuid import uuid4
 
-    from sqlalchemy.dialects import postgresql
+def test_workspace_post_lookup_locks_row_for_state_transitions() -> None:
+    async def run_test() -> None:
+        from uuid import uuid4
 
-    from app.api.routes.posts import get_workspace_post
+        from sqlalchemy.dialects import postgresql
 
-    class FakeResult:
-        def scalar_one_or_none(self):
-            return SimpleNamespace(id=post_id)
+        from app.api.routes.posts import get_workspace_post
 
-    class FakeSession:
-        statement = None
+        class FakeResult:
+            def scalar_one_or_none(self):
+                return SimpleNamespace(id=post_id)
 
-        async def execute(self, statement):
-            self.statement = statement
-            return FakeResult()
+        class FakeSession:
+            statement = None
 
-    workspace_id = uuid4()
-    post_id = uuid4()
-    session = FakeSession()
+            async def execute(self, statement):
+                self.statement = statement
+                return FakeResult()
 
-    result = await get_workspace_post(workspace_id, post_id, session)
-    sql = str(session.statement.compile(dialect=postgresql.dialect()))
+        workspace_id = uuid4()
+        post_id = uuid4()
+        session = FakeSession()
 
-    assert result.id == post_id
-    assert "FOR UPDATE" in sql
+        result = await get_workspace_post(workspace_id, post_id, session)
+        sql = str(session.statement.compile(dialect=postgresql.dialect()))
 
+        assert result.id == post_id
+        assert "FOR UPDATE" in sql
+
+    asyncio.run(run_test())
