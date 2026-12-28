@@ -1,3 +1,5 @@
+import asyncio
+
 import pytest
 
 from app.worker import WORKER_SYNC_LOCK_TIMEOUT_SECONDS, redis_singleton_job
@@ -28,8 +30,7 @@ class FakeRedis:
         return self.fake_lock
 
 
-@pytest.mark.asyncio
-async def test_singleton_job_acquires_and_releases_redis_lock() -> None:
+def test_singleton_job_acquires_and_releases_redis_lock() -> None:
     lock = FakeLock()
     redis = FakeRedis(lock)
     calls = 0
@@ -40,7 +41,7 @@ async def test_singleton_job_acquires_and_releases_redis_lock() -> None:
         calls += 1
         return {"processed": 3}
 
-    result = await job({"redis": redis})
+    result = asyncio.run(job({"redis": redis}))
 
     assert result == {"processed": 3}
     assert calls == 1
@@ -52,8 +53,7 @@ async def test_singleton_job_acquires_and_releases_redis_lock() -> None:
     )
 
 
-@pytest.mark.asyncio
-async def test_singleton_job_skips_when_another_worker_holds_lock() -> None:
+def test_singleton_job_skips_when_another_worker_holds_lock() -> None:
     lock = FakeLock(acquired=False)
     redis = FakeRedis(lock)
     calls = 0
@@ -71,8 +71,7 @@ async def test_singleton_job_skips_when_another_worker_holds_lock() -> None:
     assert lock.release_calls == 0
 
 
-@pytest.mark.asyncio
-async def test_singleton_job_releases_lock_when_job_raises() -> None:
+def test_singleton_job_releases_lock_when_job_raises() -> None:
     lock = FakeLock()
     redis = FakeRedis(lock)
 
@@ -81,13 +80,12 @@ async def test_singleton_job_releases_lock_when_job_raises() -> None:
         raise ValueError("provider failure")
 
     with pytest.raises(ValueError, match="provider failure"):
-        await job({"redis": redis})
+        asyncio.run(job({"redis": redis}))
 
     assert lock.release_calls == 1
 
 
-@pytest.mark.asyncio
-async def test_singleton_job_does_not_mask_job_error_if_lock_expired() -> None:
+def test_singleton_job_does_not_mask_job_error_if_lock_expired() -> None:
     lock = FakeLock(release_error=RuntimeError("lock no longer owned"))
     redis = FakeRedis(lock)
 
@@ -96,16 +94,15 @@ async def test_singleton_job_does_not_mask_job_error_if_lock_expired() -> None:
         raise ValueError("original failure")
 
     with pytest.raises(ValueError, match="original failure"):
-        await job({"redis": redis})
+        asyncio.run(job({"redis": redis}))
 
     assert lock.release_calls == 1
 
 
-@pytest.mark.asyncio
-async def test_singleton_job_requires_arq_redis_context() -> None:
+def test_singleton_job_requires_arq_redis_context() -> None:
     @redis_singleton_job("test-sync")
     async def job(ctx):
         return {"processed": 1}
 
     with pytest.raises(RuntimeError, match="Redis connection is missing"):
-        await job({})
+        asyncio.run(job({}))
