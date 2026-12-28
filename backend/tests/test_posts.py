@@ -1,6 +1,8 @@
 import asyncio
 
+import httpx
 import pytest
+from fastapi import HTTPException
 from pydantic import ValidationError
 
 from app.schemas.posts import PostCreateRequest, PostUpdateRequest
@@ -60,3 +62,16 @@ def test_claim_post_for_publishing_returns_false_when_another_request_won() -> N
 
     assert claimed is False
     db.execute.assert_awaited_once()
+
+
+
+def test_meta_response_json_classifies_non_json_rate_limit_as_retryable() -> None:
+    from app.api.routes.posts import _meta_response_json
+
+    response = httpx.Response(429, text="rate limited")
+
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(_meta_response_json(response, "media container creation"))
+
+    assert exc.value.status_code == 429
+    assert "retried safely" in exc.value.detail
