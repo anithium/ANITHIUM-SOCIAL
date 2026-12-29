@@ -81,3 +81,121 @@ def test_x_publish_requires_confirmed_post_id() -> None:
     with pytest.raises(HTTPException) as exc:
         asyncio.run(publish_x_text_post(client, access_token="token", text="hello"))
     assert exc.value.status_code == 502
+
+from pathlib import Path
+
+from app.services.x_publishing import upload_x_image, upload_x_video, validate_x_media
+
+
+def test_x_media_validation_accepts_up_to_four_small_images() -> None:
+    assert validate_x_media([("image/jpeg", 1024)] * 4) == "images"
+
+
+def test_x_media_validation_accepts_one_mp4_video() -> None:
+    assert validate_x_media([("video/mp4", 1024)]) == "video"
+
+
+def test_x_media_validation_rejects_more_than_four_images() -> None:
+    with pytest.raises(HTTPException) as exc:
+        validate_x_media([("image/jpeg", 1024)] * 5)
+    assert exc.value.status_code == 422
+
+
+@pytest.mark.parametrize(
+    "items",
+    [
+        [("image/jpeg", 5 * 1024 * 1024 + 1)],
+        [("image/gif", 1024)],
+        [("video/mp4", 512 * 1024 * 1024 + 1)],
+        [("video/mp4", 1024), ("image/jpeg", 1024)],
+    ],
+)
+def test_x_media_validation_rejects_unsupported_or_oversized_combinations(items) -> None:
+    with pytest.raises(HTTPException):
+        validate_x_media(items)
+
+
+def test_x_image_upload_uses_user_token_and_tweet_image_category(tmp_path: Path) -> None:
+    image = tmp_path / "cover.jpg"
+    image.write_bytes(b"jpeg-data")
+    client = AsyncMock(spec=httpx.AsyncClient)
+    client.post.return_value = httpx.Response(200, json={"data": {"id": "987654"}})
+
+    media_id = asyncio.run(upload_x_image(
+        client,
+        access_token="x-user-token",
+        file_path=image,
+        content_type="image/jpeg",
+    ))
+
+    assert media_id == "987654"
+    call = client.post.await_args
+    assert call.args == ("https://api.x.com/2/media/upload",)
+    assert call.kwargs["headers"]["Authorization"] == "Bearer x-user-token"
+    assert call.kwargs["data"] == {"media_category": "tweet_image"}
+    assert call.kwargs["files"]["media"][0] == "cover.jpg"
+
+
+def test_x_video_upload_uses_chunked_v2_endpoints(tmp_path: Path) -> None:
+    video = tmp_path / "clip.mp4"
+    video.write_bytes(b"video-bytes")
+    client = AsyncMock(spec=httpx.AsyncClient)
+    client.post.side_effect = [
+        httpx.Response(202, json={"data": {"id": "123456"}}),
+        httpx.Response(204),
+        httpx.Response(200, json={"data": {"id": "123456"}}),
+    ]
+
+    media_id = asyncio.run(upload_x_video(
+        client,
+        access_token="x-user-token",
+        file_path=video,
+        total_bytes=video.stat().st_size,
+    ))
+
+    assert media_id == "123456"
+    calls = client.post.await_args_list
+    assert calls[0].args == ("https://api.x.com/2/media/upload/initialize",)
+    assert calls[0].kwargs["json"] == {
+        "media_type": "video/mp4",
+        "media_category": "tweet_video",
+        "total_bytes": len(b"video-bytes"),
+    }
+    assert calls[1].args == ("https://api.x.com/2/media/upload/123456/append",)
+    assert calls[1].kwargs["data"] == {"segment_index": "0"}
+    assert calls[2].args == ("https://api.x.com/2/media/upload/123456/finalize",)
+
+
+def test_x_post_includes_uploaded_media_ids() -> None:
+    client = AsyncMock(spec=httpx.AsyncClient)
+    client.post.return_value = httpx.Response(201, json={"data": {"id": "post-123"}})
+    post_id = asyncio.run(publish_x_text_post(
+        client,
+        access_token="token",
+        text="A photo",
+        media_ids=["media-1", "media-2"],
+    ))
+    assert post_id == "post-123"
+    assert client.post.await_args.kwargs["json"] == {
+        "text": "A photo",
+        "media": {"media_ids": ["media-1", "media-2"]},
+    }
+
+
+def test_x_video_upload_rejects_processing_failure(tmp_path: Path) -> None:
+    video = tmp_path / "clip.mp4"
+    video.write_bytes(b"video")
+    client = AsyncMock(spec=httpx.AsyncClient)
+    client.post.side_effect = [
+        httpx.Response(202, json={"data": {"id": "123456"}}),
+        httpx.Response(204),
+        httpx.Response(200, json={"data": {"processing_info": {"state": "failed"}}}),
+    ]
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(upload_x_video(
+            client,
+            access_token="token",
+            file_path=video,
+            total_bytes=5,
+        ))
+    assert exc.value.status_code == 422
