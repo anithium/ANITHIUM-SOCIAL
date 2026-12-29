@@ -27,7 +27,7 @@ _STATE_PREFIX = "anithium:oauth:x:state:"
 _AUTHORIZATION_URL = "https://x.com/i/oauth2/authorize"
 _TOKEN_URL = "https://api.x.com/2/oauth2/token"
 _USER_URL = "https://api.x.com/2/users/me"
-_REQUESTED_SCOPES = {"tweet.read", "tweet.write", "users.read", "offline.access"}
+_REQUESTED_SCOPES = {"tweet.read", "tweet.write", "users.read", "media", "offline.access"}
 
 
 def _state_serializer() -> URLSafeTimedSerializer:
@@ -171,7 +171,7 @@ async def x_callback(
             except ValueError:
                 raise HTTPException(status_code=502, detail="X returned an invalid token response.") from None
             access_token, expires_in, refresh_token, scopes = _parse_token_payload(token_payload)
-            missing = {"users.read", "tweet.write"} - scopes
+            missing = {"users.read", "tweet.write", "media"} - scopes
             if missing:
                 raise HTTPException(status_code=403, detail="X authorization is missing required permissions: " + ", ".join(sorted(missing)))
             profile_response = await client.get(_USER_URL, headers={"Authorization": f"Bearer {access_token}"})
