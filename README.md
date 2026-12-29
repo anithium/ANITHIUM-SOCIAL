@@ -54,8 +54,8 @@ docker compose exec api alembic upgrade head
 - `GET /api/v1/integrations/instagram/callback` — validate signed OAuth state, exchange the authorization code, discover shared Instagram assets, encrypt and save account tokens
 - `GET /api/v1/integrations/facebook/connect?workspace_id=...` — begin Facebook Login for Page access
 - `GET /api/v1/integrations/facebook/callback` — verify Facebook permissions, discover Pages with publishing and analytics tasks, and encrypt/save Page tokens
-- `GET /api/v1/integrations/linkedin/connect?workspace_id=...` — begin LinkedIn member OAuth using OpenID Connect and Share on LinkedIn permissions
-- `GET /api/v1/integrations/linkedin/callback` — validate one-time OAuth state, exchange the authorization code, verify the member through LinkedIn UserInfo, and encrypt/save access and refresh tokens
+- `GET /api/v1/integrations/linkedin/connect?workspace_id=...` — begin LinkedIn OAuth with member and organization publishing scopes (requires the appropriate LinkedIn Developer product access)
+- `GET /api/v1/integrations/linkedin/callback` — validate one-time OAuth state, exchange the authorization code, verify the member through LinkedIn UserInfo, discover approved administrator organization Page ACLs, verify organization profiles, and encrypt/save separate member and organization account records
 - `GET /api/v1/platforms` — return platform capability and rollout status
 - `GET /api/v1/workspaces/{workspace_id}/social-accounts` — list connected accounts without exposing credentials
 - `GET /api/v1/workspaces` — list only workspaces the user belongs to
