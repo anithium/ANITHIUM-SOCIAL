@@ -737,7 +737,7 @@ async def publish_post_now(
             raise HTTPException(status_code=422, detail="Facebook Pages support JPEG/PNG images, MP4 videos, or text-only posts.")
     else:
         if len(media_items) > 1:
-            raise HTTPException(status_code=422, detail="LinkedIn member posts support at most one image.")
+            raise HTTPException(status_code=422, detail="LinkedIn member posts support at most one media asset.")
         asset = media_items[0][1] if media_items else None
         if asset is not None and asset.content_type not in {"image/jpeg", "image/png", "image/gif", "video/mp4"}:
             raise HTTPException(status_code=422, detail="LinkedIn member posts support JPEG/PNG/GIF images or MP4 videos.")
@@ -752,7 +752,7 @@ async def publish_post_now(
         if len(variant.caption or post.caption) > 3000:
             raise HTTPException(status_code=422, detail="LinkedIn text posts cannot exceed 3,000 characters.")
 
-    if asset is not None and not settings.public_api_base_url.startswith("https://"):
+    if asset is not None and account.platform in {"instagram", "facebook"} and not settings.public_api_base_url.startswith("https://"):
         raise HTTPException(status_code=503, detail="Public HTTPS media delivery is not configured.")
 
     try:
@@ -773,7 +773,11 @@ async def publish_post_now(
     variant.status = "publishing"
     await db.commit()
 
-    media_url = create_public_media_url(workspace_id, asset.id) if asset is not None else None
+    media_url = (
+        create_public_media_url(workspace_id, asset.id)
+        if asset is not None and account.platform in {"instagram", "facebook"}
+        else None
+    )
     base = f"https://graph.facebook.com/{settings.meta_graph_api_version}"
     timeout = httpx.Timeout(60.0, connect=10.0)
     try:
