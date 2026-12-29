@@ -130,7 +130,10 @@ async def upload_linkedin_member_image(
     upload_response = await client.put(
         upload_url,
         content=image_bytes,
-        headers={"Content-Type": content_type},
+        headers={
+            "Authorization": f"Bearer {access_token}",
+            "Content-Type": content_type,
+        },
     )
     if upload_response.is_error:
         raise HTTPException(status_code=502, detail=f"LinkedIn image upload failed with HTTP {upload_response.status_code}.")
