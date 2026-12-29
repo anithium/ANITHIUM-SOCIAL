@@ -40,10 +40,14 @@ def test_linkedin_support_discloses_provider_access_dependency() -> None:
     assert "product access" in linkedin.notes
 
 
-def test_x_support_discloses_api_tier_and_cost_dependency() -> None:
+def test_x_oauth_setup_is_separate_from_paid_publishing_capabilities() -> None:
     platform = get_platform_definition("x")
     assert platform is not None
-    assert "quotas and costs" in platform.notes
+    assert platform.status == "setup"
+    assert platform.publishing_formats == ()
+    assert platform.supports_scheduling is False
+    assert "paid API tier" in platform.notes
+    assert "quotas" in platform.notes
 
 
 def test_public_platform_catalogue_contains_no_credentials() -> None:
@@ -53,3 +57,5 @@ def test_public_platform_catalogue_contains_no_credentials() -> None:
     assert all("client_secret" not in item for item in payload)
     assert payload[0]["status"] == "available"
     assert payload[1]["status"] == "setup"
+    assert payload[3]["status"] == "setup"
+    assert payload[3]["publishing_formats"] == []
