@@ -170,3 +170,19 @@ def test_commit_active_publishing_job_commits_successfully() -> None:
     db.commit.assert_awaited_once()
     db.rollback.assert_not_awaited()
 
+
+
+def test_instagram_caption_validation_accepts_provider_limit() -> None:
+    from app.api.routes.posts import validate_instagram_caption
+
+    assert validate_instagram_caption("x" * 2200) == "x" * 2200
+
+
+def test_instagram_caption_validation_rejects_caption_over_provider_limit() -> None:
+    from app.api.routes.posts import validate_instagram_caption
+
+    with pytest.raises(HTTPException) as exc:
+        validate_instagram_caption("x" * 2201)
+
+    assert exc.value.status_code == 422
+    assert "2,200 characters" in exc.value.detail
