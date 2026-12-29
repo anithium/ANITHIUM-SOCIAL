@@ -3,7 +3,7 @@ import asyncio
 import httpx
 import pytest
 from fastapi import HTTPException
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 
 from app.services.linkedin_publishing import (
     publish_linkedin_member_image_post,
@@ -369,3 +369,73 @@ def test_linkedin_video_post_references_uploaded_video() -> None:
     assert payload["author"] == "urn:li:person:member-123"
     assert payload["content"]["media"] == {"id": "urn:li:video:abc123"}
     assert payload["commentary"] == "A video update from Anithium."
+
+
+
+def test_linkedin_video_processing_timeout_is_safe_to_retry() -> None:
+    video = b"v" * (75 * 1024)
+    client = AsyncMock(spec=httpx.AsyncClient)
+    client.post.side_effect = [
+        httpx.Response(200, json={
+            "value": {
+                "video": "urn:li:video:pending",
+                "uploadToken": "",
+                "uploadInstructions": [{
+                    "uploadUrl": "https://www.linkedin.com/dms-uploads/part-1",
+                    "firstByte": 0,
+                    "lastByte": len(video) - 1,
+                }],
+            }
+        }),
+        httpx.Response(200),
+    ]
+    client.put.return_value = httpx.Response(200, headers={"etag": "part-etag"})
+    client.get.return_value = httpx.Response(200, json={"status": "PROCESSING"})
+
+    with patch("app.services.linkedin_publishing.asyncio.sleep", new=AsyncMock()):
+        with pytest.raises(HTTPException) as exc:
+            asyncio.run(upload_linkedin_member_video(
+                client,
+                access_token="token",
+                member_id="member-123",
+                video_bytes=video,
+                api_version="202611",
+            ))
+
+    assert exc.value.status_code == 425
+    assert client.get.await_count == 15
+    # The post-creation endpoint is never called while the asset is processing.
+    assert client.post.await_count == 2
+
+
+def test_linkedin_video_processing_failure_does_not_publish() -> None:
+    video = b"v" * (75 * 1024)
+    client = AsyncMock(spec=httpx.AsyncClient)
+    client.post.side_effect = [
+        httpx.Response(200, json={
+            "value": {
+                "video": "urn:li:video:failed",
+                "uploadToken": "",
+                "uploadInstructions": [{
+                    "uploadUrl": "https://www.linkedin.com/dms-uploads/part-1",
+                    "firstByte": 0,
+                    "lastByte": len(video) - 1,
+                }],
+            }
+        }),
+        httpx.Response(200),
+    ]
+    client.put.return_value = httpx.Response(200, headers={"etag": "part-etag"})
+    client.get.return_value = httpx.Response(200, json={"status": "PROCESSING_FAILED"})
+
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(upload_linkedin_member_video(
+            client,
+            access_token="token",
+            member_id="member-123",
+            video_bytes=video,
+            api_version="202611",
+        ))
+
+    assert exc.value.status_code == 422
+    assert client.post.await_count == 2
