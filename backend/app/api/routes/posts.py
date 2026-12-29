@@ -29,6 +29,21 @@ from app.services.linkedin_publishing import (
 router = APIRouter(prefix="/workspaces/{workspace_id}/posts", tags=["posts"])
 
 
+def instagram_container_processing_error(status_data: dict[str, object]) -> HTTPException:
+    """Return a definite client-side failure when Meta says a Reel container failed."""
+    container_status = str(status_data.get("status_code") or "ERROR").upper()
+    provider_message = str(status_data.get("status") or "Instagram could not process this video.")
+    # Meta has explicitly marked this container unusable. This is not an
+    # ambiguous publish outcome because media_publish has not been called.
+    return HTTPException(
+        status_code=422,
+        detail=(
+            f"Instagram Reel processing failed ({container_status}). "
+            f"Meta reported: {provider_message[:1000]}"
+        ),
+    )
+
+
 async def _meta_response_json(response: httpx.Response, operation: str) -> dict[str, object]:
     if response.status_code == 429:
         retry_after = response.headers.get("Retry-After")
@@ -943,20 +958,31 @@ async def publish_post_now(
     
                 if asset.content_type == "video/mp4":
                     container_status = "IN_PROGRESS"
-                    for _ in range(5):
-                        await asyncio.sleep(60)
+                    # Check immediately, then poll at a bounded interval. The
+                    # previous implementation waited a full minute before the
+                    # first check, which made failed uploads unnecessarily slow.
+                    for attempt in range(30):
+                        if attempt:
+                            await asyncio.sleep(10)
                         status_response = await client.get(
                             f"{base}/{creation_id}",
                             params={"fields": "status_code,status", "access_token": access_token},
                         )
                         status_data = await _meta_response_json(status_response, "Reel processing status")
-                        container_status = status_data.get("status_code", "")
+                        container_status = str(status_data.get("status_code") or "").upper()
                         if container_status == "FINISHED":
                             break
-                        if container_status in {"ERROR", "EXPIRED", "PUBLISHED"}:
+                        if container_status in {"ERROR", "EXPIRED"}:
+                            raise instagram_container_processing_error(status_data)
+                        if container_status == "PUBLISHED":
+                            raise HTTPException(
+                                status_code=409,
+                                detail="Instagram reports this Reel container is already published. Check the destination account before creating another post.",
+                            )
+                        if container_status not in {"IN_PROGRESS", "PENDING", ""}:
                             raise HTTPException(
                                 status_code=502,
-                                detail=f"Instagram Reel container is {container_status.lower()}; {status_data.get('status', 'check the media and try again')}",
+                                detail=f"Instagram returned an unrecognized Reel processing status: {container_status[:80]}",
                             )
                     if container_status != "FINISHED":
                         post.status = "unknown"
@@ -964,7 +990,7 @@ async def publish_post_now(
                         await db.commit()
                         raise HTTPException(
                             status_code=504,
-                            detail="Instagram is still processing this Reel. Its status is unknown; check Instagram before retrying.",
+                            detail="Instagram is still processing this Reel after five minutes. Its status is unknown; check Instagram before retrying.",
                         )
     
                 publish_response = await client.post(
