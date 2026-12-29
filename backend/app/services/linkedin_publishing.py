@@ -176,7 +176,7 @@ async def publish_linkedin_member_image_post(
             },
             "content": {
                 "media": {
-                    "title": image_title[:200] or "Image",
+                    "altText": image_title[:120] or "Image",
                     "id": image_urn,
                 }
             },
