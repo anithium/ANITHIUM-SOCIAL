@@ -9,6 +9,19 @@ import type { MediaAsset, Post, PostMedia, Workspace } from "@/lib/api";
 type SocialAccount = { id: string; platform: string; account_name: string; status: string };
 type PostVariant = { id: string; social_account_id: string; platform: string; caption?: string };
 
+function platformLabel(platform: string): string {
+  return ({ instagram: "Instagram", facebook: "Facebook Page", linkedin: "LinkedIn", x: "X" } as Record<string, string>)[platform] || platform;
+}
+
+function platformMediaHint(platform: string): string {
+  return ({
+    instagram: "Instagram supports one JPEG image or one MP4 Reel. Public HTTPS media delivery must be configured.",
+    facebook: "Facebook Pages support text, one JPEG/PNG image, or one MP4 video.",
+    linkedin: "LinkedIn supports text, one JPEG/PNG/GIF image, or one MP4 video.",
+    x: "X supports text, up to four JPEG/PNG/WebP images, one GIF, or one MP4 video. Publishing must be enabled and API credits configured.",
+  } as Record<string, string>)[platform] || "Media support depends on the selected platform.";
+}
+
 export default function CreatePostPage() {
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [workspaceId, setWorkspaceId] = useState("");
@@ -54,9 +67,9 @@ export default function CreatePostPage() {
       if (!active) return;
       setPosts(items);
       setMedia(assets);
-      const activeInstagram = accounts.filter((account) => account.platform === "instagram" && account.status === "active");
-      setSocialAccounts(activeInstagram);
-      setSelectedAccountId((current) => activeInstagram.some((account) => account.id === current) ? current : activeInstagram[0]?.id || "");
+      const activeAccounts = accounts.filter((account) => ["instagram", "facebook", "linkedin", "x"].includes(account.platform) && account.status === "active");
+      setSocialAccounts(activeAccounts);
+      setSelectedAccountId((current) => activeAccounts.some((account) => account.id === current) ? current : activeAccounts[0]?.id || "");
     }).catch((err: unknown) => {
       if (active) setError(err instanceof Error ? err.message : "Unable to load drafts and media.");
     });
@@ -150,7 +163,7 @@ export default function CreatePostPage() {
 
   async function publishDraft(post: Post) {
     if (!workspaceId || !selectedAccountId) {
-      setError("Connect and select an Instagram account first.");
+      setError("Connect and select a supported social account first.");
       return;
     }
     setError("");
@@ -169,7 +182,7 @@ export default function CreatePostPage() {
         { method: "POST" },
       );
       setPosts((items) => items.map((item) => item.id === post.id ? { ...item, status: "published" } : item));
-      setNotice(`Published successfully. Instagram media ID: ${result.provider_post_id}`);
+      setNotice(`Published successfully to ${platformLabel(socialAccounts.find((account) => account.id === selectedAccountId)?.platform || "social account")}. Provider post ID: ${result.provider_post_id}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to publish this post.");
     } finally {
@@ -179,7 +192,7 @@ export default function CreatePostPage() {
 
   async function scheduleDraft(post: Post) {
     if (!workspaceId || !selectedAccountId || !scheduledAt) {
-      setError("Select an Instagram account and a future publishing time.");
+      setError("Select a social account and a future publishing time.");
       return;
     }
     const date = new Date(scheduledAt);
@@ -308,14 +321,14 @@ export default function CreatePostPage() {
               />
               <section className="mt-5 rounded-xl border border-slate-200 p-4">
                 <div className="mb-3 flex items-center justify-between gap-3">
-                  <label htmlFor="publish-account" className="text-sm font-semibold text-slate-700">Publish to Instagram</label>
+                  <label htmlFor="publish-account" className="text-sm font-semibold text-slate-700">Publish to a social account</label>
                   <span className="text-xs tabular-nums text-slate-400">{caption.length.toLocaleString()} / 20,000</span>
                 </div>
                 <label htmlFor="publish-account" className="sr-only">Publish to Instagram</label>
                 <select id="publish-account" value={selectedAccountId} onChange={(event) => setSelectedAccountId(event.target.value)} disabled={socialAccounts.length === 0} className="mt-2 h-11 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm">
                   {socialAccounts.length === 0 ? <option value="">No active Instagram account connected</option> : socialAccounts.map((account) => <option key={account.id} value={account.id}>{account.account_name}</option>)}
                 </select>
-                <p className="mt-2 text-xs text-slate-500">Select the connected professional account for this draft.</p>
+                <p className="mt-2 text-xs text-slate-500">Select one connected account. Each post currently targets one platform at a time.</p>
               </section>
               <section className="mt-5 rounded-xl border border-slate-200 p-4">
                 <div className="flex items-center justify-between gap-3">
@@ -358,7 +371,7 @@ export default function CreatePostPage() {
               </div>
             </form>
             <p className="mt-6 rounded-xl bg-violet-50 p-4 text-xs leading-5 text-violet-800">
-              Instagram supports JPEG image posts and MP4 Reels. Schedule times use your device timezone; keep the public HTTPS media tunnel running.
+              {platformMediaHint(socialAccounts.find((account) => account.id === selectedAccountId)?.platform || "instagram")} Schedule times use your device timezone.
             </p>
           </section>
 
@@ -369,8 +382,8 @@ export default function CreatePostPage() {
             </div>
             <div className="mt-5 overflow-hidden rounded-xl border border-slate-200 bg-white">
               <div className="flex items-center gap-3 border-b border-slate-100 p-3">
-                <span className="grid size-9 place-items-center rounded-full bg-violet-100 text-xs font-bold text-violet-700">IG</span>
-                <div className="min-w-0"><p className="truncate text-xs font-semibold text-slate-800">{socialAccounts.find((account) => account.id === selectedAccountId)?.account_name || "Instagram account"}</p><p className="text-[10px] text-slate-400">Post preview</p></div>
+                <span className="grid size-9 place-items-center rounded-full bg-violet-100 text-xs font-bold text-violet-700">{(socialAccounts.find((account) => account.id === selectedAccountId)?.platform || "IG").slice(0, 2).toUpperCase()}</span>
+                <div className="min-w-0"><p className="truncate text-xs font-semibold text-slate-800">{socialAccounts.find((account) => account.id === selectedAccountId) ? `${platformLabel(socialAccounts.find((account) => account.id === selectedAccountId)!.platform)} · ${socialAccounts.find((account) => account.id === selectedAccountId)!.account_name}` : "Select an account"}</p><p className="text-[10px] text-slate-400">Post preview</p></div>
               </div>
               <div className="min-h-36 whitespace-pre-wrap break-words p-4 text-sm leading-6 text-slate-700">{caption || <span className="text-slate-400">Your caption will appear here as you write…</span>}</div>
               <div className="border-t border-slate-100 px-4 py-3 text-[11px] text-slate-400">{selectedMediaIds.length} media attachment{selectedMediaIds.length === 1 ? "" : "s"} selected</div>
