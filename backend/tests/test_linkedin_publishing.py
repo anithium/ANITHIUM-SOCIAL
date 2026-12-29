@@ -439,3 +439,41 @@ def test_linkedin_video_processing_failure_does_not_publish() -> None:
 
     assert exc.value.status_code == 422
     assert client.post.await_count == 2
+
+
+def test_linkedin_organization_text_post_uses_organization_author_urn() -> None:
+    client = _client(httpx.Response(201, headers={"x-restli-id": "urn:li:share:org123"}))
+    result = asyncio.run(publish_linkedin_member_text_post(
+        client,
+        access_token="organization-token",
+        member_id="123",
+        commentary="Page announcement",
+        api_version="202611",
+        organization=True,
+    ))
+    assert result == "urn:li:share:org123"
+    assert client.post.await_args.kwargs["json"]["author"] == "urn:li:organization:123"
+
+
+def test_linkedin_organization_image_registration_uses_organization_owner() -> None:
+    client = AsyncMock(spec=httpx.AsyncClient)
+    client.post.return_value = httpx.Response(200, json={
+        "value": {
+            "uploadUrl": "https://www.linkedin.com/dms-uploads/signed-upload",
+            "image": "urn:li:image:org123",
+        }
+    })
+    client.put.return_value = httpx.Response(201)
+    result = asyncio.run(upload_linkedin_member_image(
+        client,
+        access_token="organization-token",
+        member_id="123",
+        image_bytes=b"image-bytes",
+        content_type="image/png",
+        api_version="202611",
+        organization=True,
+    ))
+    assert result == "urn:li:image:org123"
+    assert client.post.await_args.kwargs["json"] == {
+        "initializeUploadRequest": {"owner": "urn:li:organization:123"}
+    }
