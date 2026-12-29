@@ -1058,8 +1058,11 @@ async def schedule_post(
 ) -> dict[str, object]:
     await require_workspace_role(workspace_id, user, db, {"owner", "editor"})
     post = await get_workspace_post(workspace_id, post_id, db, for_update=True)
-    if post.status != "draft":
-        raise HTTPException(status_code=409, detail="Only draft posts can be scheduled")
+    if post.status not in {"draft", "failed"}:
+        raise HTTPException(
+            status_code=409,
+            detail="Only draft posts or posts with a confirmed publishing failure can be scheduled. Unknown outcomes must be checked on the destination platform first.",
+        )
     approval_setting = await db.execute(
         select(Workspace.require_post_approval).where(Workspace.id == workspace_id)
     )
