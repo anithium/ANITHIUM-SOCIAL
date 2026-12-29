@@ -232,6 +232,7 @@ export default function CalendarPage() {
         </header>
 
         {error && <p className="mt-6 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700" role="alert">{error}</p>}
+        {notice && <p className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700" role="status">{notice}</p>}
 
         <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <div className="rounded-2xl border border-slate-200 bg-white p-5"><p className="text-sm text-slate-500">All posts</p><p className="mt-2 text-3xl font-semibold">{visiblePosts.length}{hasMorePosts && loadedWorkspaceId === workspaceId ? "+" : ""}</p></div>
