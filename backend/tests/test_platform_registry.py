@@ -48,7 +48,7 @@ def test_x_oauth_setup_is_separate_from_paid_publishing_capabilities() -> None:
     assert platform.publishing_formats == ("text", "image", "gif", "video")
     assert platform.supports_scheduling is True
     assert platform.supports_analytics is True
-    assert "on-demand analytics" in platform.notes
+    assert "On-demand analytics" in platform.notes
     assert "no background polling" in platform.notes
     assert "X_PUBLISHING_ENABLED=false" in platform.notes
     assert "higher per-post price" in platform.notes
