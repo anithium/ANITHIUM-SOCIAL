@@ -24,6 +24,12 @@ class PostUpdateRequest(BaseModel):
     caption: str = Field(max_length=20_000)
 
 
+class PostTargetResponse(BaseModel):
+    social_account_id: UUID
+    platform: str
+    account_name: str
+
+
 class PostResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -39,5 +45,6 @@ class PostResponse(BaseModel):
     submitted_at: datetime | None = None
     reviewed_at: datetime | None = None
     review_comment: str | None = None
+    targets: list[PostTargetResponse] = Field(default_factory=list)
     created_at: datetime
     updated_at: datetime
