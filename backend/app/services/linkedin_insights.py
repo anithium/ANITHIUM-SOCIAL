@@ -1,7 +1,6 @@
 """LinkedIn organization Page share analytics via Community Management API."""
 
-from datetime import date, datetime, time, timezone
-from urllib.parse import quote
+from datetime import date, datetime, time, timedelta, timezone
 
 import httpx
 from fastapi import HTTPException
@@ -31,7 +30,7 @@ def build_linkedin_share_statistics_params(
         start_date = since or date(2000, 1, 1)
         end_date = until or datetime.now(timezone.utc).date()
         start_ms = int(datetime.combine(start_date, time.min, tzinfo=timezone.utc).timestamp() * 1000)
-        end_ms = int(datetime.combine(end_date + __import__("datetime").timedelta(days=1), time.min, tzinfo=timezone.utc).timestamp() * 1000)
+        end_ms = int(datetime.combine(end_date + timedelta(days=1), time.min, tzinfo=timezone.utc).timestamp() * 1000)
         params["timeIntervals"] = f"(timeGranularityType:DAY,timeRange:(start:{start_ms},end:{end_ms}))"
     return params
 
