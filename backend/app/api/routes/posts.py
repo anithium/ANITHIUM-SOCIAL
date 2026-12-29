@@ -17,7 +17,7 @@ from app.core.security import decrypt_secret
 from app.api.routes.media import create_public_media_url, storage_path
 from app.schemas.posts import PostCreateRequest, PostResponse, PostUpdateRequest
 from app.services.facebook_publishing import publish_facebook_page_post
-from app.services.x_publishing import publish_x_text_post, validate_x_text
+from app.services.x_publishing import publish_x_text_post, upload_x_image, upload_x_video, validate_x_media, validate_x_text
 from app.services.linkedin_publishing import (
     publish_linkedin_member_image_post,
     publish_linkedin_member_text_post,
@@ -741,11 +741,11 @@ async def publish_post_now(
         if asset and asset.content_type not in {"image/jpeg", "image/png", "video/mp4"}:
             raise HTTPException(status_code=422, detail="Facebook Pages support JPEG/PNG images, MP4 videos, or text-only posts.")
     elif account.platform == "x":
-        asset = media_items[0][1] if media_items else None
-        if asset is not None:
-            raise HTTPException(status_code=422, detail="X publishing currently supports text-only posts. Media uploads are not enabled.")
-        if account.token_type != "USER" or "tweet.write" not in (account.scopes or []):
-            raise HTTPException(status_code=409, detail="Reconnect X and grant the Post and User permissions before publishing.")
+        x_assets = [item[1] for item in media_items]
+        validate_x_media([(item.content_type, item.size_bytes) for item in x_assets])
+        asset = x_assets[0] if x_assets else None
+        if account.token_type != "USER" or not {"tweet.write", "media"}.issubset(set(account.scopes or [])):
+            raise HTTPException(status_code=409, detail="Reconnect X and grant Post and Media permissions before publishing.")
         validate_x_text(variant.caption or post.caption, allow_url_posts=settings.x_allow_url_posts)
     else:
         if len(media_items) > 1:
@@ -805,11 +805,29 @@ async def publish_post_now(
                     media_content_type=asset.content_type if asset is not None else None,
                 )
             elif account.platform == "x":
+                x_media_ids = []
+                if x_assets and x_assets[0].content_type == "video/mp4":
+                    video_asset = x_assets[0]
+                    x_media_ids.append(await upload_x_video(
+                        client,
+                        access_token=access_token,
+                        file_path=storage_path(video_asset.storage_key),
+                        total_bytes=video_asset.size_bytes,
+                    ))
+                else:
+                    for image_asset in x_assets:
+                        x_media_ids.append(await upload_x_image(
+                            client,
+                            access_token=access_token,
+                            file_path=storage_path(image_asset.storage_key),
+                            content_type=image_asset.content_type,
+                        ))
                 provider_post_id = await publish_x_text_post(
                     client,
                     access_token=access_token,
                     text=variant.caption or post.caption,
                     allow_url_posts=settings.x_allow_url_posts,
+                    media_ids=x_media_ids,
                 )
             elif account.platform == "linkedin":
                 commentary = variant.caption or post.caption
@@ -1002,8 +1020,8 @@ async def schedule_post(
     if account.platform == "x":
         if not settings.x_publishing_enabled:
             raise HTTPException(status_code=503, detail="X publishing is disabled. Enable it only after configuring API credits and reviewing usage costs.")
-        if account.token_type != "USER" or "tweet.write" not in (account.scopes or []):
-            raise HTTPException(status_code=409, detail="Reconnect X and grant the Post and User permissions before scheduling.")
+        if account.token_type != "USER" or not {"tweet.write", "media"}.issubset(set(account.scopes or [])):
+            raise HTTPException(status_code=409, detail="Reconnect X and grant Post and Media permissions before scheduling.")
         validate_x_text(variant.caption or post.caption, allow_url_posts=settings.x_allow_url_posts)
     media_result = await db.execute(
         select(PostMedia, MediaAsset)
@@ -1011,8 +1029,8 @@ async def schedule_post(
         .where(PostMedia.post_id == post_id, MediaAsset.workspace_id == workspace_id)
     )
     media_items = media_result.all()
-    if account.platform == "x" and media_items:
-        raise HTTPException(status_code=422, detail="X scheduling currently supports text-only posts.")
+    if account.platform == "x":
+        validate_x_media([(item[1].content_type, item[1].size_bytes) for item in media_items])
     if account.platform == "instagram":
         if len(media_items) != 1 or media_items[0][1].content_type not in {"image/jpeg", "video/mp4"}:
             raise HTTPException(status_code=422, detail="Instagram scheduling requires one JPEG image or MP4 video")
