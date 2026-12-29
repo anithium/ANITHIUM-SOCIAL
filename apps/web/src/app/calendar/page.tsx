@@ -53,7 +53,7 @@ export default function CalendarPage() {
   const [selectedDateKey, setSelectedDateKey] = useState("");
   const [calendarMonth, setCalendarMonth] = useState(() => {
     const today = new Date();
-    return new Date(today.getFullYear(), today.getMonth(), 1);
+    return today;
   });
   const [searchQuery, setSearchQuery] = useState("");
   const [hasMorePosts, setHasMorePosts] = useState(false);
