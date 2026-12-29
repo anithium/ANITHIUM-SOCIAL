@@ -20,6 +20,7 @@ from app.services.linkedin_insights import (
     fetch_linkedin_organization_share_statistics,
     validate_linkedin_organization_insights_access,
 )
+from app.services.x_analytics import fetch_x_post_analytics, validate_x_analytics_access
 from app.db.session import get_db
 
 router = APIRouter(
@@ -613,4 +614,62 @@ async def linkedin_organization_insights(
         "shares": shares,
         "source": "LinkedIn Community Management API",
         "limitations": ["Organic share statistics only; sponsored activity is not included.", "LinkedIn returns share statistics within a rolling 12-month window."],
+    }
+
+
+@router.get("/x/publishing-jobs/{job_id}")
+async def x_post_insights(
+    workspace_id: UUID,
+    job_id: UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, object]:
+    """Fetch on-demand metrics for one X post published by this workspace."""
+    await require_workspace_member(workspace_id, user, db)
+    result = await db.execute(
+        select(PublishingJob, Post, SocialAccount)
+        .join(PostVariant, PostVariant.id == PublishingJob.post_variant_id)
+        .join(Post, Post.id == PostVariant.post_id)
+        .join(SocialAccount, SocialAccount.id == PostVariant.social_account_id)
+        .where(
+            PublishingJob.id == job_id,
+            PublishingJob.status == "published",
+            Post.workspace_id == workspace_id,
+            SocialAccount.workspace_id == workspace_id,
+            SocialAccount.platform == "x",
+        )
+    )
+    row = result.one_or_none()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Published X post not found in this workspace.")
+    job, post, account = row
+    if not job.provider_post_id:
+        raise HTTPException(status_code=409, detail="X did not provide a post ID for this published item.")
+    validate_x_analytics_access(account)
+    try:
+        access_token = decrypt_secret(account.access_token_encrypted)
+    except (ValueError, RuntimeError):
+        raise HTTPException(status_code=503, detail="The X credential cannot be read. Reconnect the account.") from None
+
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(20.0, connect=5.0), follow_redirects=False) as client:
+            analytics = await fetch_x_post_analytics(
+                client,
+                access_token=access_token,
+                post_id=job.provider_post_id,
+            )
+    except httpx.TimeoutException:
+        raise HTTPException(status_code=504, detail="X analytics request timed out. Please retry.") from None
+    except httpx.RequestError:
+        raise HTTPException(status_code=502, detail="Unable to reach X analytics. Please retry.") from None
+
+    return {
+        "job_id": str(job.id),
+        "post_id": str(post.id),
+        "account_id": str(account.id),
+        "account_name": account.account_name,
+        "provider_post_id": job.provider_post_id,
+        **analytics,
+        "source": "X API v2",
+        "billing_note": "Fetched on demand; X API read usage may be billable. No background polling is enabled.",
     }
