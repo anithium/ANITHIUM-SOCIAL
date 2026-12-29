@@ -7,6 +7,10 @@ import type { Post, User, Workspace } from "@/lib/api";
 
 type Member = { user_id: string; role: string };
 
+function platformLabel(platform: string): string {
+  return ({ instagram: "Instagram", facebook: "Facebook", linkedin: "LinkedIn", x: "X" } as Record<string, string>)[platform] || platform;
+}
+
 function localDateKey(value: Date): string {
   const year = value.getFullYear();
   const month = String(value.getMonth() + 1).padStart(2, "0");
@@ -277,7 +281,7 @@ export default function CalendarPage() {
                   <div className="mt-1 space-y-1">
                     {dayPosts.slice(0, 2).map((post) => (
                       <button type="button" key={post.id} title={post.caption || "Untitled post"} onClick={() => setSelectedDateKey(key)} className={`block w-full truncate rounded px-1.5 py-1 text-left text-[10px] font-medium ${post.status === "published" ? "bg-emerald-50 text-emerald-700" : post.status === "scheduled" ? "bg-amber-50 text-amber-700" : post.status === "failed" || post.status === "unknown" ? "bg-rose-50 text-rose-700" : "bg-slate-100 text-slate-600"}`}>
-                        {post.caption || "Untitled post"}
+                        {post.targets?.[0] ? `${platformLabel(post.targets[0].platform)} · ` : ""}{post.caption || "Untitled post"}
                       </button>
                     ))}
                     {dayPosts.length > 2 && <p className="px-1 text-[10px] text-slate-400">+{dayPosts.length - 2} more</p>}
@@ -316,7 +320,12 @@ export default function CalendarPage() {
               const date = post.scheduled_at || post.published_at || post.updated_at;
               return <article key={post.id} className="flex flex-col gap-3 rounded-xl border border-slate-100 p-4 sm:flex-row sm:items-center">
                 <div className="min-w-40"><p className="text-sm font-semibold text-slate-800">{new Date(date).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}</p><p className="mt-1 text-xs text-slate-500">{new Date(date).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}</p></div>
-                <p className="min-w-0 flex-1 whitespace-pre-wrap break-words text-sm text-slate-700">{post.caption || "Untitled post"}</p>
+                <div className="min-w-0 flex-1">
+                  <p className="whitespace-pre-wrap break-words text-sm text-slate-700">{post.caption || "Untitled post"}</p>
+                  {post.targets && post.targets.length > 0 ? <div className="mt-2 flex flex-wrap gap-1.5">
+                    {post.targets.map((target) => <span key={target.social_account_id} className="rounded-md bg-violet-50 px-2 py-1 text-[10px] font-semibold text-violet-700">{platformLabel(target.platform)} · {target.account_name}</span>)}
+                  </div> : <span className="mt-2 inline-block rounded-md bg-slate-100 px-2 py-1 text-[10px] font-medium text-slate-500">No publishing account selected</span>}
+                </div>
                 <div className="flex flex-wrap items-center gap-2">
                   <span className={`w-fit rounded-full px-3 py-1 text-xs font-medium ${statusStyles[post.status] || statusStyles.draft}`}>{post.status}</span>
                   {post.approval_status !== "not_required" && <span className={`w-fit rounded-full px-3 py-1 text-xs font-medium ${post.approval_status === "approved" ? "bg-emerald-50 text-emerald-700" : post.approval_status === "pending" ? "bg-violet-50 text-violet-700" : "bg-rose-50 text-rose-700"}`}>{post.approval_status.replace("_", " ")}</span>}
