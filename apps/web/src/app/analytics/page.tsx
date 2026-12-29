@@ -12,11 +12,12 @@ type AccountAnalytics = {
   jobs: Record<string, number>;
 };
 
-type SocialAccount = { id: string; platform: string; account_name: string; status: string; scopes: string[] };
+type SocialAccount = { id: string; platform: string; account_name: string; status: string; scopes: string[]; token_type?: string | null };
 type InsightValue = { value?: number | string | Record<string, unknown>; end_time?: string };
 type InsightMetric = { name: string; title?: string; description?: string; period: string; values: InsightValue[] };
 type InstagramInsights = { account_id: string; account_name: string; period: string; metrics: InsightMetric[]; source: string };
 type HistoricalInsights = InstagramInsights & { latest_captured_at: string | null };
+type LinkedInAnalytics = { account_id: string; account_name: string; totals: Record<string, number>; shares: Array<{ share: string | null; statistics: Record<string, number> }> };
 
 function TrendCard({ metric }: { metric: InsightMetric }) {
   const points = metric.values
@@ -166,7 +167,7 @@ export default function AnalyticsPage() {
     apiRequest<SocialAccount[]>(`/workspaces/${workspaceId}/social-accounts`)
       .then((items) => {
         if (!active) return;
-        const supportedAccounts = items.filter((item) => ["instagram", "facebook"].includes(item.platform) && item.status === "active");
+        const supportedAccounts = items.filter((item) => (["instagram", "facebook"].includes(item.platform) || (item.platform === "linkedin" && item.token_type === "ORGANIZATION")) && item.status === "active");
         setSocialAccounts(supportedAccounts);
         setSelectedAccountId((current) => supportedAccounts.some((item) => item.id === current) ? current : (supportedAccounts[0]?.id || ""));
         setInsights(null);
@@ -194,8 +195,20 @@ export default function AnalyticsPage() {
     const params = new URLSearchParams({ period: "day" });
     if (since) params.set("since", since);
     if (until) params.set("until", until);
-    apiRequest<InstagramInsights>(`/workspaces/${workspaceId}/analytics/${selectedPlatform}/${selectedAccountId}?${params.toString()}`)
-      .then((result) => {
+    const request = selectedPlatform === "linkedin"
+      ? apiRequest<LinkedInAnalytics>(`/workspaces/${workspaceId}/analytics/linkedin/${selectedAccountId}?${params.toString()}`).then((result) => ({
+          account_id: result.account_id,
+          account_name: result.account_name,
+          period: "day",
+          source: "LinkedIn Community Management API",
+          metrics: Object.entries(result.totals).map(([name, value]) => ({
+            name,
+            period: "lifetime",
+            values: [{ value }],
+          })),
+        }))
+      : apiRequest<InstagramInsights>(`/workspaces/${workspaceId}/analytics/${selectedPlatform}/${selectedAccountId}?${params.toString()}`);
+    request.then((result) => {
         if (active) {
           setInsights(result);
           setInsightsError("");
@@ -342,8 +355,8 @@ export default function AnalyticsPage() {
             <section className="mt-5 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
               <div className="flex flex-wrap items-end justify-between gap-3">
                 <div>
-                  <h2 className="font-semibold text-slate-900">{selectedPlatform === "facebook" ? "Facebook Page insights" : "Instagram audience insights"}</h2>
-                  <p className="mt-1 text-xs text-slate-500">Live account metrics returned by the official Meta Graph API.</p>
+                  <h2 className="font-semibold text-slate-900">{selectedPlatform === "linkedin" ? "LinkedIn Page analytics" : selectedPlatform === "facebook" ? "Facebook Page insights" : "Instagram audience insights"}</h2>
+                  <p className="mt-1 text-xs text-slate-500">Live account metrics returned by the connected platform API.</p>
                 </div>
                 {socialAccounts.length > 0 && (
                   <label className="grid gap-1.5 text-xs font-semibold text-slate-600">Social account
@@ -354,12 +367,23 @@ export default function AnalyticsPage() {
                 )}
               </div>
               {insightsError && <p role="alert" className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">{insightsError} If permission is missing, check the required insights permission for this platform and reconnect the account.</p>}
-              {!selectedAccountId && <p className="mt-5 text-sm text-slate-500">Connect an active Instagram professional account or Facebook Page to load live insights.</p>}
+              {!selectedAccountId && <p className="mt-5 text-sm text-slate-500">Connect an active Instagram professional account, Facebook Page, or LinkedIn organization Page to load live insights.</p>}
               {insightsLoading && <p className="mt-5 text-sm text-slate-500">Fetching metrics from Meta…</p>}
               {insights && (
                 <>
                   <div className="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-                    {selectedPlatform === "facebook" ? (
+                    {selectedPlatform === "linkedin" ? (
+                      <>
+                        <Metric label="Impressions" value={insightMetricValue("impressionCount")} note="Organic Page share impressions" />
+                        <Metric label="Unique impressions" value={insightMetricValue("uniqueImpressionsCount")} note="Organic unique impressions" />
+                        <Metric label="Engagement" value={insightMetricValue("engagement") === "—" ? "—" : `${(Number(insightMetricValue("engagement")) * 100).toFixed(2)}%`} note="Clicks, likes, comments and shares / impressions" />
+                        <Metric label="Clicks" value={insightMetricValue("clickCount")} note="Organic share clicks" />
+                        <Metric label="Likes" value={insightMetricValue("likeCount")} note="Organic share likes" />
+                        <Metric label="Comments" value={insightMetricValue("commentCount")} note="Organic share comments" />
+                        <Metric label="Shares" value={insightMetricValue("shareCount")} note="Organic reshares" />
+                        <Metric label="Posts with activity" value={insights.metrics.length} note="Returned metric groups" />
+                      </>
+                    ) : selectedPlatform === "facebook" ? (
                       <>
                         <Metric label="Post impressions" value={insightMetricValue("page_posts_impressions")} note="Latest daily Page value" />
                         <Metric label="Post engagements" value={insightMetricValue("page_post_engagements")} note="Latest daily Page value" />
@@ -376,7 +400,7 @@ export default function AnalyticsPage() {
                       </>
                     )}
                   </div>
-                  <p className="mt-3 text-right text-[11px] text-slate-400">Source: {insights.source} · Daily period. Facebook Page Insights may be unavailable for Pages with fewer than 100 likes.</p>
+                  <p className="mt-3 text-right text-[11px] text-slate-400">Source: {insights.source}. {selectedPlatform === "linkedin" ? "Organic statistics only; sponsored activity is excluded." : `Daily period. Facebook Page Insights may be unavailable for Pages with fewer than 100 likes.`}</p>
                 </>
               )}
             </section>
