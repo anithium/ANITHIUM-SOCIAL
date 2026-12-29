@@ -75,11 +75,11 @@ PLATFORMS: tuple[PlatformDefinition, ...] = (
         status="setup",
         auth_provider="x",
         account_targets=("user",),
-        publishing_formats=(),
-        supports_scheduling=False,
+        publishing_formats=("text",),
+        supports_scheduling=True,
         supports_analytics=False,
         supports_media=False,
-        notes="X OAuth 2.0 PKCE account connection is implemented. Publishing remains disabled until the paid API tier, post quotas, media upload costs and provider integration tests are confirmed.",
+        notes="X OAuth 2.0 PKCE and text publishing are implemented behind X_PUBLISHING_ENABLED=false by default. URL posts are separately blocked by default because they have a higher per-post price. X API credits and budget must be configured before activation.",
     ),
 )
 
