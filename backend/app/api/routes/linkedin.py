@@ -22,7 +22,10 @@ from app.db.session import get_db
 
 router = APIRouter(prefix="/integrations/linkedin", tags=["integrations"])
 _STATE_PREFIX = "anithium:oauth:linkedin:state:"
-_REQUESTED_SCOPES = {"openid", "profile", "email", "w_member_social"}
+_REQUESTED_SCOPES = {
+    "openid", "profile", "email", "w_member_social",
+    "w_organization_social", "r_organization_social", "rw_organization_admin",
+}
 _TOKEN_URL = "https://www.linkedin.com/oauth/v2/accessToken"
 _USERINFO_URL = "https://api.linkedin.com/v2/userinfo"
 
@@ -55,6 +58,34 @@ def _parse_token_payload(payload: object) -> tuple[str, int, str | None, set[str
     raw_scopes = payload.get("scope")
     scopes = {scope for scope in raw_scopes.split() if scope} if isinstance(raw_scopes, str) else set(_REQUESTED_SCOPES)
     return access_token, expires_in, refresh_token, scopes
+
+
+def _parse_organization_acls(payload: object) -> list[tuple[str, str]]:
+    if not isinstance(payload, dict) or not isinstance(payload.get("elements"), list):
+        raise HTTPException(status_code=502, detail="LinkedIn returned an invalid organization access list.")
+    organizations: dict[str, str] = {}
+    for item in payload["elements"]:
+        if not isinstance(item, dict) or item.get("role") != "ADMINISTRATOR" or item.get("state") != "APPROVED":
+            continue
+        urn = item.get("organization")
+        if not isinstance(urn, str) or not urn.startswith("urn:li:organization:"):
+            continue
+        organization_id = urn.rsplit(":", 1)[-1]
+        if not organization_id.isdigit():
+            continue
+        organizations[organization_id] = f"Organization {organization_id}"
+    return [(key, value) for key, value in organizations.items()]
+
+
+def _parse_organization_profile(payload: object, expected_id: str) -> str:
+    if not isinstance(payload, dict) or str(payload.get("id", "")) != expected_id:
+        raise HTTPException(status_code=502, detail="LinkedIn returned an invalid organization profile.")
+    name = payload.get("localizedName")
+    if not isinstance(name, str) or not name.strip():
+        name = payload.get("vanityName")
+    if not isinstance(name, str) or not name.strip():
+        name = f"Organization {expected_id}"
+    return name.strip()[:160]
 
 
 def _parse_member_profile(payload: object) -> tuple[str, str]:
@@ -156,6 +187,41 @@ async def linkedin_callback(
             except ValueError:
                 raise HTTPException(status_code=502, detail="LinkedIn returned an invalid member profile.") from None
             provider_id, account_name = _parse_member_profile(profile_payload)
+            organizations: list[tuple[str, str]] = []
+            if {"w_organization_social", "rw_organization_admin"}.issubset(scopes):
+                acl_response = await client.get(
+                    "https://api.linkedin.com/rest/organizationAcls",
+                    params={"q": "roleAssignee", "role": "ADMINISTRATOR", "state": "APPROVED"},
+                    headers={
+                        "Authorization": f"Bearer {access_token}",
+                        "LinkedIn-Version": settings.linkedin_api_version,
+                        "X-Restli-Protocol-Version": "2.0.0",
+                    },
+                )
+                if not acl_response.is_error:
+                    try:
+                        acl_payload = acl_response.json()
+                    except ValueError:
+                        acl_payload = None
+                    organizations = _parse_organization_acls(acl_payload)
+                    verified_organizations = []
+                    for organization_id, fallback_name in organizations:
+                        org_response = await client.get(
+                            f"https://api.linkedin.com/rest/organizations/{organization_id}",
+                            headers={
+                                "Authorization": f"Bearer {access_token}",
+                                "LinkedIn-Version": settings.linkedin_api_version,
+                                "X-Restli-Protocol-Version": "2.0.0",
+                            },
+                        )
+                        if org_response.is_error:
+                            continue
+                        try:
+                            org_payload = org_response.json()
+                        except ValueError:
+                            continue
+                        verified_organizations.append((organization_id, _parse_organization_profile(org_payload, organization_id)))
+                    organizations = verified_organizations
     except HTTPException:
         raise
     except httpx.TimeoutException:
@@ -197,6 +263,39 @@ async def linkedin_callback(
         account.status = "active"
         account.last_token_checked_at = None
         account.last_token_check_attempted_at = None
+    for organization_id, organization_name in organizations:
+        organization_urn = f"urn:li:organization:{organization_id}"
+        org_result = await db.execute(
+            select(SocialAccount).where(
+                SocialAccount.workspace_id == workspace_id,
+                SocialAccount.platform == "linkedin",
+                SocialAccount.provider_account_id == organization_urn,
+            )
+        )
+        org_account = org_result.scalar_one_or_none()
+        if org_account is None:
+            db.add(SocialAccount(
+                workspace_id=workspace_id,
+                platform="linkedin",
+                provider_account_id=organization_urn,
+                account_name=organization_name,
+                access_token_encrypted=encrypted_token,
+                refresh_token_encrypted=encrypted_refresh_token,
+                token_expires_at=now + timedelta(seconds=expires_in),
+                token_type="ORGANIZATION",
+                scopes=sorted(scopes),
+                status="active",
+            ))
+        else:
+            org_account.account_name = organization_name
+            org_account.access_token_encrypted = encrypted_token
+            org_account.refresh_token_encrypted = encrypted_refresh_token
+            org_account.token_expires_at = now + timedelta(seconds=expires_in)
+            org_account.token_type = "ORGANIZATION"
+            org_account.scopes = sorted(scopes)
+            org_account.status = "active"
+            org_account.last_token_checked_at = None
+            org_account.last_token_check_attempted_at = None
     await db.commit()
     return RedirectResponse(
         url=settings.frontend_url.rstrip("/") + "/accounts?connected=linkedin",
