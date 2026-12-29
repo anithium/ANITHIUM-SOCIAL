@@ -398,6 +398,14 @@ async def process_scheduled_posts(ctx: dict[str, Any]) -> dict[str, int]:
                             current_job.finished_at = now
                             current_job.last_error = str(exc.detail)[:2000]
                             append_publishing_attempt_event(current_job, current_job.status, occurred_at=now)
+                            current_post = await db.get(Post, post_id)
+                            current_variant = await db.get(PostVariant, variant.id)
+                            if current_post is not None:
+                                current_post.status = current_job.status
+                                if current_job.status == "failed":
+                                    current_post.scheduled_at = None
+                            if current_variant is not None:
+                                current_variant.status = current_job.status
                             notification_type = current_job.status
                             notification_title = (
                                 "Publishing needs attention"
