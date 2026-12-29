@@ -20,7 +20,9 @@ from app.services.facebook_publishing import publish_facebook_page_post
 from app.services.linkedin_publishing import (
     publish_linkedin_member_image_post,
     publish_linkedin_member_text_post,
+    publish_linkedin_member_video_post,
     upload_linkedin_member_image,
+    upload_linkedin_member_video,
 )
 
 router = APIRouter(prefix="/workspaces/{workspace_id}/posts", tags=["posts"])
@@ -737,10 +739,12 @@ async def publish_post_now(
         if len(media_items) > 1:
             raise HTTPException(status_code=422, detail="LinkedIn member posts support at most one image.")
         asset = media_items[0][1] if media_items else None
-        if asset is not None and asset.content_type not in {"image/jpeg", "image/png", "image/gif"}:
-            raise HTTPException(status_code=422, detail="LinkedIn member posts support JPEG, PNG, or GIF images.")
-        if asset is not None and asset.size_bytes > 20 * 1024 * 1024:
+        if asset is not None and asset.content_type not in {"image/jpeg", "image/png", "image/gif", "video/mp4"}:
+            raise HTTPException(status_code=422, detail="LinkedIn member posts support JPEG/PNG/GIF images or MP4 videos.")
+        if asset is not None and asset.content_type.startswith("image/") and asset.size_bytes > 20 * 1024 * 1024:
             raise HTTPException(status_code=413, detail="LinkedIn images must be 20 MiB or smaller.")
+        if asset is not None and asset.content_type == "video/mp4" and not 75 * 1024 <= asset.size_bytes <= 500 * 1024 * 1024:
+            raise HTTPException(status_code=413, detail="LinkedIn MP4 videos must be between 75 KiB and 500 MiB.")
         if account.token_type != "MEMBER" or "w_member_social" not in (account.scopes or []):
             raise HTTPException(status_code=409, detail="Reconnect LinkedIn and grant the Share on LinkedIn permission before publishing.")
         if not (variant.caption or post.caption).strip():
@@ -792,6 +796,23 @@ async def publish_post_now(
                         access_token=access_token,
                         member_id=account.provider_account_id,
                         commentary=commentary,
+                        api_version=settings.linkedin_api_version,
+                    )
+                elif asset.content_type == "video/mp4":
+                    video_bytes = await asyncio.to_thread(storage_path(asset.storage_key).read_bytes)
+                    video_urn = await upload_linkedin_member_video(
+                        client,
+                        access_token=access_token,
+                        member_id=account.provider_account_id,
+                        video_bytes=video_bytes,
+                        api_version=settings.linkedin_api_version,
+                    )
+                    provider_post_id = await publish_linkedin_member_video_post(
+                        client,
+                        access_token=access_token,
+                        member_id=account.provider_account_id,
+                        commentary=commentary,
+                        video_urn=video_urn,
                         api_version=settings.linkedin_api_version,
                     )
                 else:
@@ -969,10 +990,12 @@ async def schedule_post(
     )):
         raise HTTPException(status_code=422, detail="Facebook scheduling supports text-only posts or one JPEG/PNG image or MP4 video")
     elif account.platform == "linkedin":
-        if len(media_items) > 1 or (media_items and media_items[0][1].content_type not in {"image/jpeg", "image/png", "image/gif"}):
-            raise HTTPException(status_code=422, detail="LinkedIn member scheduling supports text-only posts or one JPEG/PNG/GIF image")
-        if media_items and media_items[0][1].size_bytes > 20 * 1024 * 1024:
+        if len(media_items) > 1 or (media_items and media_items[0][1].content_type not in {"image/jpeg", "image/png", "image/gif", "video/mp4"}):
+            raise HTTPException(status_code=422, detail="LinkedIn member scheduling supports text-only posts or one JPEG/PNG/GIF image or MP4 video")
+        if media_items and media_items[0][1].content_type.startswith("image/") and media_items[0][1].size_bytes > 20 * 1024 * 1024:
             raise HTTPException(status_code=413, detail="LinkedIn images must be 20 MiB or smaller.")
+        if media_items and media_items[0][1].content_type == "video/mp4" and not 75 * 1024 <= media_items[0][1].size_bytes <= 500 * 1024 * 1024:
+            raise HTTPException(status_code=413, detail="LinkedIn MP4 videos must be between 75 KiB and 500 MiB.")
         if account.token_type != "MEMBER" or "w_member_social" not in (account.scopes or []):
             raise HTTPException(status_code=409, detail="Reconnect LinkedIn and grant the Share on LinkedIn permission before scheduling.")
         if not (variant.caption or post.caption).strip() or len(variant.caption or post.caption) > 3000:
