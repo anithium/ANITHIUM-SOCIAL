@@ -10,7 +10,7 @@ from fastapi import HTTPException
 
 _URL_PATTERN = re.compile(r"(?:https?://|www\\.)", re.IGNORECASE)
 _X_API = "https://api.x.com/2"
-_IMAGE_TYPES = {"image/jpeg", "image/png", "image/webp"}
+_IMAGE_TYPES = {"image/jpeg", "image/png", "image/webp", "image/gif"}
 _MAX_IMAGE_BYTES = 5 * 1024 * 1024
 _MAX_VIDEO_BYTES = 512 * 1024 * 1024
 _CHUNK_BYTES = 8 * 1024 * 1024
@@ -38,9 +38,15 @@ def validate_x_media(items: list[tuple[str, int]]) -> str:
         if not 1 <= items[0][1] <= _MAX_VIDEO_BYTES:
             raise HTTPException(status_code=413, detail="X videos must be 512 MiB or smaller.")
         return "video"
+    if len(items) == 1 and items[0][0] == "image/gif":
+        if not 1 <= items[0][1] <= 15 * 1024 * 1024:
+            raise HTTPException(status_code=413, detail="X animated GIFs must be 15 MiB or smaller.")
+        return "gif"
     if len(items) > 4:
         raise HTTPException(status_code=422, detail="X posts support up to four images.")
     for content_type, size_bytes in items:
+        if content_type == "image/gif":
+            raise HTTPException(status_code=422, detail="An animated GIF must be the only media item in an X post.")
         if content_type not in _IMAGE_TYPES:
             raise HTTPException(status_code=422, detail="X supports JPEG, PNG, WebP images or one MP4 video.")
         if not 1 <= size_bytes <= _MAX_IMAGE_BYTES:
@@ -93,7 +99,7 @@ async def upload_x_image(
             response = await client.post(
                 f"{_X_API}/media/upload",
                 headers={"Authorization": f"Bearer {access_token}"},
-                data={"media_category": "tweet_image"},
+                data={"media_category": "tweet_gif" if content_type == "image/gif" else "tweet_image"},
                 files={"media": (file_path.name, media_file, content_type)},
             )
     except OSError:
@@ -132,7 +138,8 @@ async def upload_x_video(
                     data={"segment_index": str(segment_index)},
                     files={"media": ("chunk.mp4", chunk, "application/octet-stream")},
                 )
-                _json_payload(append_response, "video upload segment")
+                if append_response.status_code == 429 or append_response.status_code == 402 or append_response.is_error:
+                    _json_payload(append_response, "video upload segment")
                 segment_index += 1
     except OSError:
         raise HTTPException(status_code=503, detail="The selected X video could not be read from storage.") from None
