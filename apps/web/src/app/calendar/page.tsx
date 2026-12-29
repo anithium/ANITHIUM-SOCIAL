@@ -14,6 +14,14 @@ function localDateKey(value: Date): string {
   return `${year}-${month}-${day}`;
 }
 
+function calendarWeekDays(anchor: Date): Date[] {
+  const mondayOffset = (anchor.getDay() + 6) % 7;
+  const start = new Date(anchor.getFullYear(), anchor.getMonth(), anchor.getDate() - mondayOffset);
+  return Array.from({ length: 7 }, (_, index) =>
+    new Date(start.getFullYear(), start.getMonth(), start.getDate() + index),
+  );
+}
+
 function calendarGridDays(month: Date): Date[] {
   const first = new Date(month.getFullYear(), month.getMonth(), 1);
   const mondayOffset = (first.getDay() + 6) % 7;
@@ -41,6 +49,8 @@ export default function CalendarPage() {
   const [currentRole, setCurrentRole] = useState("");
   const [busyPostId, setBusyPostId] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
+  const [calendarView, setCalendarView] = useState<"month" | "week">("month");
+  const [selectedDateKey, setSelectedDateKey] = useState("");
   const [calendarMonth, setCalendarMonth] = useState(() => {
     const today = new Date();
     return new Date(today.getFullYear(), today.getMonth(), 1);
@@ -135,10 +145,14 @@ export default function CalendarPage() {
   const filteredPosts = useMemo(() => orderedPosts.filter((post) => {
     const matchesStatus = statusFilter === "all" || post.status === statusFilter || (statusFilter === "pending" && post.approval_status === "pending");
     const matchesSearch = !searchQuery.trim() || post.caption.toLowerCase().includes(searchQuery.trim().toLowerCase());
-    return matchesStatus && matchesSearch;
-  }), [orderedPosts, searchQuery, statusFilter]);
+    const dateValue = post.scheduled_at || post.published_at || post.updated_at;
+    const matchesDate = !selectedDateKey || localDateKey(new Date(dateValue)) === selectedDateKey;
+    return matchesStatus && matchesSearch && matchesDate;
+  }), [orderedPosts, searchQuery, selectedDateKey, statusFilter]);
 
   const monthDays = useMemo(() => calendarGridDays(calendarMonth), [calendarMonth]);
+  const weekDays = useMemo(() => calendarWeekDays(calendarMonth), [calendarMonth]);
+  const displayedDays = calendarView === "week" ? weekDays : monthDays;
   const postsByDay = useMemo(() => {
     const grouped = new Map<string, Post[]>();
     for (const post of visiblePosts) {
@@ -149,6 +163,8 @@ export default function CalendarPage() {
     return grouped;
   }, [visiblePosts]);
   const monthLabel = calendarMonth.toLocaleDateString(undefined, { month: "long", year: "numeric" });
+  const weekLabel = `${weekDays[0].toLocaleDateString(undefined, { month: "short", day: "numeric" })} – ${weekDays[6].toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}`;
+  const calendarLabel = calendarView === "week" ? weekLabel : monthLabel;
   const scheduledCount = visiblePosts.filter((post) => post.status === "scheduled").length;
   const publishedCount = visiblePosts.filter((post) => post.status === "published").length;
   const pendingCount = visiblePosts.filter((post) => post.approval_status === "pending").length;
@@ -184,27 +200,27 @@ export default function CalendarPage() {
         <section className="mt-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm md:p-7">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h2 className="font-semibold">Monthly calendar</h2>
+              <h2 className="font-semibold">{calendarView === "week" ? "Weekly calendar" : "Monthly calendar"}</h2>
               <p className="mt-1 text-xs text-slate-500">Posts are grouped by their scheduled, published or last-updated date.</p>
             </div>
             <div className="flex items-center gap-2">
               <button type="button" onClick={() => setCalendarMonth((month) => new Date(month.getFullYear(), month.getMonth() - 1, 1))} aria-label="Previous month" className="grid h-9 w-9 place-items-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50">←</button>
               <span className="min-w-36 text-center text-sm font-semibold text-slate-800">{monthLabel}</span>
               <button type="button" onClick={() => setCalendarMonth((month) => new Date(month.getFullYear(), month.getMonth() + 1, 1))} aria-label="Next month" className="grid h-9 w-9 place-items-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50">→</button>
-              <button type="button" onClick={() => { const today = new Date(); setCalendarMonth(new Date(today.getFullYear(), today.getMonth(), 1)); }} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50">Today</button>
+              <button type="button" onClick={() => setCalendarMonth(new Date())} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50">Today</button>
             </div>
           </div>
           <div className="mt-5 grid grid-cols-7 gap-px overflow-hidden rounded-xl border border-slate-200 bg-slate-200">
             {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((day) => (
               <div key={day} className="bg-slate-50 px-1 py-2 text-center text-[11px] font-semibold uppercase tracking-wide text-slate-500 sm:px-3">{day}</div>
             ))}
-            {monthDays.map((day) => {
+            {displayedDays.map((day) => {
               const key = localDateKey(day);
               const dayPosts = postsByDay.get(key) || [];
               const inMonth = day.getMonth() === calendarMonth.getMonth();
               const isToday = key === localDateKey(new Date());
               return (
-                <div key={key} className={`min-h-24 bg-white p-1.5 sm:min-h-28 sm:p-2 ${inMonth ? "" : "opacity-40"}`}>
+                <div key={key} className={`min-h-24 bg-white p-1.5 sm:min-h-28 sm:p-2 ${calendarView === "month" && !inMonth ? "opacity-40" : ""}`}>
                   <div className="flex items-center justify-between">
                     <span className={`grid h-6 w-6 place-items-center rounded-full text-xs ${isToday ? "bg-violet-600 font-semibold text-white" : "text-slate-600"}`}>{day.getDate()}</span>
                     {dayPosts.length > 0 && <span className="text-[10px] font-medium text-slate-400">{dayPosts.length}</span>}
@@ -225,8 +241,8 @@ export default function CalendarPage() {
 
         <section className="mt-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm md:p-7">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div><h2 className="font-semibold">Publishing timeline</h2><p className="mt-1 text-xs text-slate-500">Times are displayed in your browser&apos;s local timezone.</p></div>
-            <Link href="/create" className="rounded-xl bg-violet-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-violet-700">Create post</Link>
+            <div><h2 className="font-semibold">Publishing timeline</h2><p className="mt-1 text-xs text-slate-500">Times are displayed in your browser&apos;s local timezone.{selectedDateKey ? ` Showing ${new Date(`${selectedDateKey}T12:00:00`).toLocaleDateString()}.` : ""}</p></div>
+            <div className="flex items-center gap-2">{selectedDateKey && <button type="button" onClick={() => setSelectedDateKey("")} className="rounded-xl border border-slate-200 px-3 py-2.5 text-xs font-semibold text-slate-600 hover:bg-slate-50">Clear day filter</button>}<Link href="/create" className="rounded-xl bg-violet-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-violet-700">Create post</Link></div>
           </div>
           <div className="mt-5 grid gap-3 sm:grid-cols-[1fr_220px]">
             <label className="grid gap-1.5 text-xs font-semibold text-slate-600">Search captions
