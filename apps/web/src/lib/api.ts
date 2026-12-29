@@ -15,6 +15,12 @@ export type Workspace = {
   require_post_approval?: boolean;
 };
 
+export type PostTarget = {
+  social_account_id: string;
+  platform: string;
+  account_name: string;
+};
+
 export type Post = {
   id: string;
   workspace_id: string;
@@ -28,6 +34,7 @@ export type Post = {
   submitted_at: string | null;
   reviewed_at: string | null;
   review_comment: string | null;
+  targets?: PostTarget[];
   created_at: string;
   updated_at: string;
 };
