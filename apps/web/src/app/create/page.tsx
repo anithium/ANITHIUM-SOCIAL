@@ -76,6 +76,28 @@ export default function CreatePostPage() {
     return () => { active = false; };
   }, [workspaceId]);
 
+  async function ensureSingleTargetVariant(postId: string, accountId: string, variantCaption: string) {
+    const variants = await apiRequest<PostVariant[]>(`/workspaces/${workspaceId}/posts/${postId}/variants`);
+    const selected = variants.find((variant) => variant.social_account_id === accountId);
+    for (const variant of variants) {
+      if (variant.social_account_id !== accountId) {
+        await apiRequest<void>(`/workspaces/${workspaceId}/posts/${postId}/variants/${variant.id}`, { method: "DELETE" });
+      }
+    }
+    if (!accountId) return;
+    if (selected) {
+      await apiRequest<PostVariant>(`/workspaces/${workspaceId}/posts/${postId}/variants/${selected.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ caption: variantCaption }),
+      });
+    } else {
+      await apiRequest<PostVariant>(`/workspaces/${workspaceId}/posts/${postId}/variants`, {
+        method: "POST",
+        body: JSON.stringify({ social_account_id: accountId, caption: variantCaption }),
+      });
+    }
+  }
+
   async function saveDraft(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!workspaceId) return;
@@ -114,21 +136,7 @@ export default function CreatePostPage() {
           });
         }
       }
-      if (selectedAccountId) {
-        const variants = await apiRequest<PostVariant[]>(`/workspaces/${workspaceId}/posts/${saved.id}/variants`);
-        const selectedVariant = variants.find((variant) => variant.social_account_id === selectedAccountId);
-        if (selectedVariant) {
-          await apiRequest<PostVariant>(`/workspaces/${workspaceId}/posts/${saved.id}/variants/${selectedVariant.id}`, {
-            method: "PATCH",
-            body: JSON.stringify({ caption }),
-          });
-        } else {
-          await apiRequest<PostVariant>(`/workspaces/${workspaceId}/posts/${saved.id}/variants`, {
-            method: "POST",
-            body: JSON.stringify({ social_account_id: selectedAccountId, caption }),
-          });
-        }
-      }
+      await ensureSingleTargetVariant(saved.id, selectedAccountId, caption);
       setNotice(editingPostId ? "Draft, attachments and account target updated." : "Draft, attachments and account target saved.");
       setCaption("");
       setSelectedMediaIds([]);
@@ -170,13 +178,7 @@ export default function CreatePostPage() {
     setNotice("");
     setDeletingId(post.id);
     try {
-      const variants = await apiRequest<PostVariant[]>(`/workspaces/${workspaceId}/posts/${post.id}/variants`);
-      if (!variants.some((variant) => variant.social_account_id === selectedAccountId)) {
-        await apiRequest<PostVariant>(`/workspaces/${workspaceId}/posts/${post.id}/variants`, {
-          method: "POST",
-          body: JSON.stringify({ social_account_id: selectedAccountId, caption: post.caption }),
-        });
-      }
+      await ensureSingleTargetVariant(post.id, selectedAccountId, post.caption);
       const result = await apiRequest<{ status: string; provider_post_id: string }>(
         `/workspaces/${workspaceId}/posts/${post.id}/publish`,
         { method: "POST" },
