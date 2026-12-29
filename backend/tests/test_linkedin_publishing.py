@@ -8,7 +8,9 @@ from unittest.mock import AsyncMock
 from app.services.linkedin_publishing import (
     publish_linkedin_member_image_post,
     publish_linkedin_member_text_post,
+    publish_linkedin_member_video_post,
     upload_linkedin_member_image,
+    upload_linkedin_member_video,
 )
 
 
@@ -219,3 +221,151 @@ def test_linkedin_image_upload_preserves_retry_after() -> None:
     assert exc.value.status_code == 429
     assert exc.value.headers == {"Retry-After": "45"}
     client.put.assert_not_awaited()
+
+
+
+def test_linkedin_video_upload_uses_multipart_and_finalizes_etags() -> None:
+    import asyncio
+
+    video = b"v" * (4 * 1024 * 1024 + 100)
+    first_end = 4 * 1024 * 1024 - 1
+    client = AsyncMock(spec=httpx.AsyncClient)
+    client.post.side_effect = [
+        httpx.Response(200, json={
+            "value": {
+                "video": "urn:li:video:abc123",
+                "uploadToken": "upload-token",
+                "uploadInstructions": [
+                    {
+                        "uploadUrl": "https://www.linkedin.com/dms-uploads/part-1",
+                        "firstByte": 0,
+                        "lastByte": first_end,
+                    },
+                    {
+                        "uploadUrl": "https://www.linkedin.com/dms-uploads/part-2",
+                        "firstByte": first_end + 1,
+                        "lastByte": len(video) - 1,
+                    },
+                ],
+            }
+        }),
+        httpx.Response(200),
+    ]
+    client.put.side_effect = [
+        httpx.Response(200, headers={"etag": '"part-one-etag"'}),
+        httpx.Response(200, headers={"etag": "part-two-etag"}),
+    ]
+    client.get.return_value = httpx.Response(200, json={"status": "AVAILABLE"})
+
+    result = asyncio.run(upload_linkedin_member_video(
+        client,
+        access_token="private-access-token",
+        member_id="member-123",
+        video_bytes=video,
+        api_version="202611",
+    ))
+
+    assert result == "urn:li:video:abc123"
+    init_call = client.post.await_args_list[0]
+    assert init_call.args == ("https://api.linkedin.com/rest/videos?action=initializeUpload",)
+    assert init_call.kwargs["json"]["initializeUploadRequest"] == {
+        "owner": "urn:li:person:member-123",
+        "fileSizeBytes": len(video),
+        "uploadCaptions": False,
+        "uploadThumbnail": False,
+    }
+    assert client.put.await_count == 2
+    assert client.put.await_args_list[0].kwargs["content"] == video[: first_end + 1]
+    assert client.put.await_args_list[1].kwargs["content"] == video[first_end + 1 :]
+    assert client.put.await_args_list[0].kwargs["headers"] == {"Content-Type": "application/octet-stream"}
+    finalize = client.post.await_args_list[1]
+    assert finalize.args == ("https://api.linkedin.com/rest/videos?action=finalizeUpload",)
+    assert finalize.kwargs["json"]["finalizeUploadRequest"] == {
+        "video": "urn:li:video:abc123",
+        "uploadToken": "upload-token",
+        "uploadedPartIds": ["part-one-etag", "part-two-etag"],
+    }
+    assert client.get.await_count == 1
+
+
+def test_linkedin_video_upload_rejects_untrusted_upload_urls() -> None:
+    client = AsyncMock(spec=httpx.AsyncClient)
+    client.post.return_value = httpx.Response(200, json={
+        "value": {
+            "video": "urn:li:video:abc123",
+            "uploadToken": "",
+            "uploadInstructions": [{
+                "uploadUrl": "https://attacker.example/upload",
+                "firstByte": 0,
+                "lastByte": 75 * 1024 - 1,
+            }],
+        }
+    })
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(upload_linkedin_member_video(
+            client,
+            access_token="token",
+            member_id="member-123",
+            video_bytes=b"v" * (75 * 1024),
+            api_version="202611",
+        ))
+    assert exc.value.status_code == 502
+    client.put.assert_not_awaited()
+
+
+def test_linkedin_video_upload_requires_part_etags() -> None:
+    client = AsyncMock(spec=httpx.AsyncClient)
+    client.post.return_value = httpx.Response(200, json={
+        "value": {
+            "video": "urn:li:video:abc123",
+            "uploadToken": "",
+            "uploadInstructions": [{
+                "uploadUrl": "https://www.linkedin.com/dms-uploads/part-1",
+                "firstByte": 0,
+                "lastByte": 75 * 1024 - 1,
+            }],
+        }
+    })
+    client.put.return_value = httpx.Response(200)
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(upload_linkedin_member_video(
+            client,
+            access_token="token",
+            member_id="member-123",
+            video_bytes=b"v" * (75 * 1024),
+            api_version="202611",
+        ))
+    assert exc.value.status_code == 502
+    client.post.assert_awaited_once()
+    client.get.assert_not_awaited()
+
+
+def test_linkedin_video_upload_rejects_invalid_size_without_network_call() -> None:
+    client = AsyncMock(spec=httpx.AsyncClient)
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(upload_linkedin_member_video(
+            client,
+            access_token="token",
+            member_id="member-123",
+            video_bytes=b"small",
+            api_version="202611",
+        ))
+    assert exc.value.status_code == 422
+    client.post.assert_not_awaited()
+
+
+def test_linkedin_video_post_references_uploaded_video() -> None:
+    client = _client(httpx.Response(201, headers={"x-restli-id": "urn:li:share:video123"}))
+    result = asyncio.run(publish_linkedin_member_video_post(
+        client,
+        access_token="private-access-token",
+        member_id="member-123",
+        commentary="A video update from Anithium.",
+        video_urn="urn:li:video:abc123",
+        api_version="202611",
+    ))
+    assert result == "urn:li:share:video123"
+    payload = client.post.await_args.kwargs["json"]
+    assert payload["author"] == "urn:li:person:member-123"
+    assert payload["content"]["media"] == {"id": "urn:li:video:abc123"}
+    assert payload["commentary"] == "A video update from Anithium."
