@@ -5,21 +5,10 @@ import re
 import httpx
 from fastapi import HTTPException
 
-_URL_PATTERN = re.compile(r"(?:https?://|www\.)", re.IGNORECASE)
+_URL_PATTERN = re.compile(r"(?:https?://|www\\.)", re.IGNORECASE)
 
 
 def validate_x_text(text: str, *, allow_url_posts: bool = False) -> str:
-    commentary = validate_x_text(text, allow_url_posts=allow_url_posts)
-    return commentary
-
-
-async def publish_x_text_post(
-    client: httpx.AsyncClient,
-    *,
-    access_token: str,
-    text: str,
-    allow_url_posts: bool = False,
-) -> str:
     commentary = text.strip()
     if not commentary:
         raise HTTPException(status_code=422, detail="An X post needs text.")
@@ -30,7 +19,17 @@ async def publish_x_text_post(
             status_code=422,
             detail="URL-containing X posts are disabled because X charges a higher per-post rate. Enable X_ALLOW_URL_POSTS only after reviewing the cost.",
         )
+    return commentary
 
+
+async def publish_x_text_post(
+    client: httpx.AsyncClient,
+    *,
+    access_token: str,
+    text: str,
+    allow_url_posts: bool = False,
+) -> str:
+    commentary = validate_x_text(text, allow_url_posts=allow_url_posts)
     response = await client.post(
         "https://api.x.com/2/tweets",
         headers={
