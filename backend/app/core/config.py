@@ -40,6 +40,10 @@ class Settings(BaseSettings):
     linkedin_redirect_uri: str = "http://localhost:8001/api/v1/integrations/linkedin/callback"
     linkedin_api_version: str = "202611"
 
+    x_client_id: str = ""
+    x_client_secret: str = ""
+    x_redirect_uri: str = "http://localhost:8001/api/v1/integrations/x/callback"
+
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
     @model_validator(mode="after")
