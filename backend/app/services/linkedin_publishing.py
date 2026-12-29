@@ -371,7 +371,7 @@ async def upload_linkedin_member_video(
             await asyncio.sleep(2)
 
     raise HTTPException(
-        status_code=504,
+        status_code=425,
         detail="LinkedIn is still processing the uploaded video. Try publishing again after processing completes.",
     )
 
