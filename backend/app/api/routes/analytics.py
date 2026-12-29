@@ -16,6 +16,10 @@ from app.core.security import decrypt_secret
 from app.db.models import InstagramInsightSnapshot, Post, PostVariant, PublishingJob, SocialAccount, User
 from app.services.instagram_insights import fetch_account_insights_range
 from app.services.facebook_insights import fetch_facebook_page_insights
+from app.services.linkedin_insights import (
+    fetch_linkedin_organization_share_statistics,
+    validate_linkedin_organization_insights_access,
+)
 from app.db.session import get_db
 
 router = APIRouter(
@@ -540,4 +544,73 @@ async def facebook_page_insights(
         "metrics": metrics,
         "source": "Meta Graph API",
         "limitations": ["Page insights require at least 100 Page likes and an ANALYZE task."],
+    }
+
+
+@router.get("/linkedin/{account_id}")
+async def linkedin_organization_insights(
+    workspace_id: UUID,
+    account_id: UUID,
+    since: date | None = Query(default=None, description="Inclusive UTC date"),
+    until: date | None = Query(default=None, description="Inclusive UTC date"),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, object]:
+    """Fetch organic share analytics for an administered LinkedIn organization Page."""
+    await require_workspace_member(workspace_id, user, db)
+    _utc_bounds(since, until)
+    end_date = until or datetime.now(timezone.utc).date()
+    start_date = since or (end_date - timedelta(days=27))
+    if (end_date - start_date).days > 365:
+        raise HTTPException(status_code=422, detail="LinkedIn organization share analytics are limited to a rolling 12-month window.")
+
+    result = await db.execute(
+        select(SocialAccount).where(
+            SocialAccount.id == account_id,
+            SocialAccount.workspace_id == workspace_id,
+            SocialAccount.platform == "linkedin",
+        )
+    )
+    account = result.scalar_one_or_none()
+    if account is None:
+        raise HTTPException(status_code=404, detail="LinkedIn account not found in this workspace.")
+    validate_linkedin_organization_insights_access(account)
+    try:
+        access_token = decrypt_secret(account.access_token_encrypted)
+    except (ValueError, RuntimeError):
+        raise HTTPException(status_code=503, detail="The LinkedIn credential cannot be read. Reconnect the organization Page.") from None
+
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(20.0, connect=5.0), follow_redirects=False) as client:
+            shares = await fetch_linkedin_organization_share_statistics(
+                client,
+                access_token=access_token,
+                organization_urn=account.provider_account_id,
+                api_version=settings.linkedin_api_version,
+                since=start_date if since or until else None,
+                until=end_date if since or until else None,
+            )
+    except httpx.TimeoutException:
+        raise HTTPException(status_code=504, detail="LinkedIn analytics request timed out. Please retry.") from None
+    except httpx.RequestError:
+        raise HTTPException(status_code=502, detail="Unable to reach LinkedIn analytics. Please retry.") from None
+
+    totals = {
+        key: sum(item["statistics"].get(key, 0) for item in shares)
+        for key in ("impressionCount", "uniqueImpressionsCount", "clickCount", "likeCount", "commentCount", "shareCount")
+    }
+    totals["engagement"] = (
+        (totals["clickCount"] + totals["likeCount"] + totals["commentCount"] + totals["shareCount"])
+        / totals["impressionCount"]
+        if totals["impressionCount"] else 0
+    )
+    return {
+        "account_id": str(account.id),
+        "account_name": account.account_name,
+        "platform": "linkedin",
+        "range": {"since": start_date.isoformat(), "until": end_date.isoformat(), "timezone": "UTC"},
+        "totals": totals,
+        "shares": shares,
+        "source": "LinkedIn Community Management API",
+        "limitations": ["Organic share statistics only; sponsored activity is not included.", "LinkedIn returns share statistics within a rolling 12-month window."],
     }
