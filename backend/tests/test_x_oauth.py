@@ -56,7 +56,7 @@ def test_x_token_payload_accepts_space_delimited_scopes() -> None:
     token, expires, refresh, scopes = _parse_token_payload({
         "access_token": "access-secret",
         "expires_in": 7200,
-        "scope": "tweet.read tweet.write users.read offline.access",
+        "scope": "tweet.read tweet.write users.read media offline.access",
     })
     assert token == "access-secret"
     assert expires == 7200
