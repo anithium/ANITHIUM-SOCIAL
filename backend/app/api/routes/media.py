@@ -73,7 +73,7 @@ def create_public_media_url(workspace_id: UUID, asset_id: UUID) -> str:
     )
 
 
-@router.get("/{asset_id}/public")
+@router.api_route("/{asset_id}/public", methods=["GET", "HEAD"])
 async def get_public_media_content(
     workspace_id: UUID,
     asset_id: UUID,
@@ -107,7 +107,7 @@ async def get_public_media_content(
         headers={
             "Content-Disposition": "inline; filename=" + asset.storage_key,
             "X-Content-Type-Options": "nosniff",
-            "Cache-Control": "private, max-age=300",
+            "Cache-Control": "public, max-age=300",
         },
     )
 
