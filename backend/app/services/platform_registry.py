@@ -63,11 +63,11 @@ PLATFORMS: tuple[PlatformDefinition, ...] = (
         status="setup",
         auth_provider="linkedin",
         account_targets=("person", "organization"),
-        publishing_formats=("text", "image"),
+        publishing_formats=("text", "image", "video"),
         supports_scheduling=True,
         supports_analytics=False,
         supports_media=True,
-        notes="LinkedIn member text/image publishing and scheduling are implemented. Video and organization Page publishing require additional API work and LinkedIn product access, approval and permissions.",
+        notes="LinkedIn member text/image/video publishing and scheduling are implemented. Organization Page publishing requires additional API work and LinkedIn product access, approval and permissions.",
     ),
     PlatformDefinition(
         key="x",
