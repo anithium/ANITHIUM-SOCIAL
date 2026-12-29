@@ -186,3 +186,25 @@ def test_instagram_caption_validation_rejects_caption_over_provider_limit() -> N
 
     assert exc.value.status_code == 422
     assert "2,200 characters" in exc.value.detail
+
+
+def test_instagram_container_error_is_a_confirmed_failure_not_unknown() -> None:
+    from app.api.routes.posts import instagram_container_processing_error
+
+    error = instagram_container_processing_error({
+        "status_code": "ERROR",
+        "status": "Media upload has failed with error code 2207077",
+    })
+
+    assert error.status_code == 422
+    assert "2207077" in error.detail
+    assert "processing failed" in error.detail
+
+
+def test_expired_instagram_container_is_a_confirmed_failure() -> None:
+    from app.api.routes.posts import instagram_container_processing_error
+
+    error = instagram_container_processing_error({"status_code": "EXPIRED"})
+
+    assert error.status_code == 422
+    assert "EXPIRED" in error.detail
