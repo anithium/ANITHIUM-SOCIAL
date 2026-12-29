@@ -67,7 +67,7 @@ PLATFORMS: tuple[PlatformDefinition, ...] = (
         supports_scheduling=True,
         supports_analytics=True,
         supports_media=True,
-        notes="LinkedIn member and administered organization Page text/image/video publishing and scheduling are implemented. Organization Page share analytics are available through the Community Management API for approved administrator accounts; personal member analytics are not enabled.",
+        notes="LinkedIn member and administered organization Page text/image/video publishing and scheduling are implemented. Organization Page share analytics are available through the Community Management API for approved administrator accounts; Community Management API product access and approval are required. Personal member analytics are not enabled.",
     ),
     PlatformDefinition(
         key="x",
