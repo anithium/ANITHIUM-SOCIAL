@@ -975,9 +975,12 @@ async def publish_post_now(
                         if container_status in {"ERROR", "EXPIRED"}:
                             raise instagram_container_processing_error(status_data)
                         if container_status == "PUBLISHED":
+                            post.status = "unknown"
+                            variant.status = "unknown"
+                            await db.commit()
                             raise HTTPException(
-                                status_code=409,
-                                detail="Instagram reports this Reel container is already published. Check the destination account before creating another post.",
+                                status_code=504,
+                                detail="Instagram reports this Reel container as published, but Anithium has no confirmed media ID. Check the destination account before retrying.",
                             )
                         if container_status not in {"IN_PROGRESS", "PENDING", ""}:
                             raise HTTPException(
