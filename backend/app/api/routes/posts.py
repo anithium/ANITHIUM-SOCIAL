@@ -17,6 +17,7 @@ from app.core.security import decrypt_secret
 from app.api.routes.media import create_public_media_url, storage_path
 from app.schemas.posts import PostCreateRequest, PostResponse, PostUpdateRequest
 from app.services.facebook_publishing import publish_facebook_page_post
+from app.services.x_publishing import publish_x_text_post
 from app.services.linkedin_publishing import (
     publish_linkedin_member_image_post,
     publish_linkedin_member_text_post,
@@ -349,7 +350,7 @@ async def retry_failed_publishing_job(
         raise HTTPException(status_code=409, detail="This workspace requires the post to be approved before retrying")
     if job.status != "failed" or post.status != "failed" or variant.status != "failed":
         raise HTTPException(status_code=409, detail="Only confirmed failed jobs can be retried. Unknown publishing outcomes must be checked on the destination platform first.")
-    if account.status != "active" or account.platform not in {"instagram", "facebook", "linkedin"}:
+    if account.status != "active" or account.platform not in {"instagram", "facebook", "linkedin", "x"}:
         raise HTTPException(status_code=409, detail="Reconnect a supported social account before retrying")
     active_result = await db.execute(
         select(PublishingJob.id).where(
@@ -710,8 +711,10 @@ async def publish_post_now(
             detail="Add exactly one active social account variant before publishing.",
         )
     variant, account = targets[0]
-    if account.platform not in {"instagram", "facebook", "linkedin"}:
+    if account.platform not in {"instagram", "facebook", "linkedin", "x"}:
         raise HTTPException(status_code=422, detail="This platform is not yet supported by the publishing engine.")
+    if account.platform == "x" and not settings.x_publishing_enabled:
+        raise HTTPException(status_code=503, detail="X publishing is disabled. Enable it only after configuring API credits and reviewing usage costs.")
 
     media_result = await db.execute(
         select(PostMedia, MediaAsset)
@@ -723,6 +726,8 @@ async def publish_post_now(
         .order_by(PostMedia.position.asc(), PostMedia.created_at.asc())
     )
     media_items = media_result.all()
+    if account.platform == "x" and media_items:
+        raise HTTPException(status_code=422, detail="X scheduling currently supports text-only posts.")
     if account.platform == "instagram":
         if len(media_items) != 1:
             raise HTTPException(status_code=422, detail="Instagram publishing requires exactly one image or video.")
@@ -735,6 +740,14 @@ async def publish_post_now(
         asset = media_items[0][1] if media_items else None
         if asset and asset.content_type not in {"image/jpeg", "image/png", "video/mp4"}:
             raise HTTPException(status_code=422, detail="Facebook Pages support JPEG/PNG images, MP4 videos, or text-only posts.")
+    elif account.platform == "x":
+        asset = media_items[0][1] if media_items else None
+        if asset is not None:
+            raise HTTPException(status_code=422, detail="X publishing currently supports text-only posts. Media uploads are not enabled.")
+        if account.token_type != "USER" or "tweet.write" not in (account.scopes or []):
+            raise HTTPException(status_code=409, detail="Reconnect X and grant the Post and User permissions before publishing.")
+        if not (variant.caption or post.caption).strip() or len(variant.caption or post.caption) > 280:
+            raise HTTPException(status_code=422, detail="X posts need text between 1 and 280 characters.")
     else:
         if len(media_items) > 1:
             raise HTTPException(status_code=422, detail="LinkedIn member posts support at most one media asset.")
@@ -791,6 +804,13 @@ async def publish_post_now(
                     caption=variant.caption or post.caption,
                     media_url=media_url,
                     media_content_type=asset.content_type if asset is not None else None,
+                )
+            elif account.platform == "x":
+                provider_post_id = await publish_x_text_post(
+                    client,
+                    access_token=access_token,
+                    text=variant.caption or post.caption,
+                    allow_url_posts=settings.x_allow_url_posts,
                 )
             elif account.platform == "linkedin":
                 commentary = variant.caption or post.caption
@@ -976,10 +996,17 @@ async def schedule_post(
         )
     )
     targets = variants_result.all()
-    if len(targets) != 1 or targets[0][1].platform not in {"instagram", "facebook", "linkedin"}:
+    if len(targets) != 1 or targets[0][1].platform not in {"instagram", "facebook", "linkedin", "x"}:
         raise HTTPException(status_code=422, detail="Select exactly one active supported social account before scheduling")
 
     variant, account = targets[0]
+    if account.platform == "x":
+        if not settings.x_publishing_enabled:
+            raise HTTPException(status_code=503, detail="X publishing is disabled. Enable it only after configuring API credits and reviewing usage costs.")
+        if account.token_type != "USER" or "tweet.write" not in (account.scopes or []):
+            raise HTTPException(status_code=409, detail="Reconnect X and grant the Post and User permissions before scheduling.")
+        if not (variant.caption or post.caption).strip() or len(variant.caption or post.caption) > 280:
+            raise HTTPException(status_code=422, detail="X scheduled posts need text between 1 and 280 characters.")
     media_result = await db.execute(
         select(PostMedia, MediaAsset)
         .join(MediaAsset, MediaAsset.id == PostMedia.media_asset_id)
