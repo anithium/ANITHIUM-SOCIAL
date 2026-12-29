@@ -203,10 +203,14 @@ export default function CalendarPage() {
               <h2 className="font-semibold">{calendarView === "week" ? "Weekly calendar" : "Monthly calendar"}</h2>
               <p className="mt-1 text-xs text-slate-500">Posts are grouped by their scheduled, published or last-updated date.</p>
             </div>
-            <div className="flex items-center gap-2">
-              <button type="button" onClick={() => setCalendarMonth((month) => new Date(month.getFullYear(), month.getMonth() - 1, 1))} aria-label="Previous month" className="grid h-9 w-9 place-items-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50">←</button>
-              <span className="min-w-36 text-center text-sm font-semibold text-slate-800">{monthLabel}</span>
-              <button type="button" onClick={() => setCalendarMonth((month) => new Date(month.getFullYear(), month.getMonth() + 1, 1))} aria-label="Next month" className="grid h-9 w-9 place-items-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50">→</button>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex rounded-lg border border-slate-200 p-0.5">
+                <button type="button" aria-pressed={calendarView === "month"} onClick={() => setCalendarView("month")} className={`rounded-md px-2.5 py-1.5 text-xs font-semibold ${calendarView === "month" ? "bg-violet-600 text-white" : "text-slate-600"}`}>Month</button>
+                <button type="button" aria-pressed={calendarView === "week"} onClick={() => setCalendarView("week")} className={`rounded-md px-2.5 py-1.5 text-xs font-semibold ${calendarView === "week" ? "bg-violet-600 text-white" : "text-slate-600"}`}>Week</button>
+              </div>
+              <button type="button" onClick={() => setCalendarMonth((month) => calendarView === "week" ? new Date(month.getFullYear(), month.getMonth(), month.getDate() - 7) : new Date(month.getFullYear(), month.getMonth() - 1, 1))} aria-label="Previous period" className="grid h-9 w-9 place-items-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50">←</button>
+              <span className="min-w-36 text-center text-sm font-semibold text-slate-800">{calendarLabel}</span>
+              <button type="button" onClick={() => setCalendarMonth((month) => calendarView === "week" ? new Date(month.getFullYear(), month.getMonth(), month.getDate() + 7) : new Date(month.getFullYear(), month.getMonth() + 1, 1))} aria-label="Next period" className="grid h-9 w-9 place-items-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50">→</button>
               <button type="button" onClick={() => setCalendarMonth(new Date())} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50">Today</button>
             </div>
           </div>
@@ -227,9 +231,9 @@ export default function CalendarPage() {
                   </div>
                   <div className="mt-1 space-y-1">
                     {dayPosts.slice(0, 2).map((post) => (
-                      <div key={post.id} title={post.caption || "Untitled post"} className={`truncate rounded px-1.5 py-1 text-[10px] font-medium ${post.status === "published" ? "bg-emerald-50 text-emerald-700" : post.status === "scheduled" ? "bg-amber-50 text-amber-700" : post.status === "failed" || post.status === "unknown" ? "bg-rose-50 text-rose-700" : "bg-slate-100 text-slate-600"}`}>
+                      <button type="button" key={post.id} title={post.caption || "Untitled post"} onClick={() => setSelectedDateKey(key)} className={`block w-full truncate rounded px-1.5 py-1 text-left text-[10px] font-medium ${post.status === "published" ? "bg-emerald-50 text-emerald-700" : post.status === "scheduled" ? "bg-amber-50 text-amber-700" : post.status === "failed" || post.status === "unknown" ? "bg-rose-50 text-rose-700" : "bg-slate-100 text-slate-600"}`}>
                         {post.caption || "Untitled post"}
-                      </div>
+                      </button>
                     ))}
                     {dayPosts.length > 2 && <p className="px-1 text-[10px] text-slate-400">+{dayPosts.length - 2} more</p>}
                   </div>
