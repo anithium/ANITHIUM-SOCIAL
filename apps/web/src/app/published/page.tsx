@@ -9,13 +9,16 @@ type MediaInsight = {
   name: string;
   title?: string;
   period?: string;
+  group?: string;
   values: { value?: number | string }[];
 };
 
 type MediaInsightsResponse = {
   job_id: string;
   account_name: string;
-  provider_media_id: string;
+  provider_media_id?: string;
+  provider_post_id?: string;
+  post_id?: string;
   metrics: MediaInsight[];
   source: string;
 };
@@ -108,8 +111,15 @@ export default function PublishedPage() {
     setInsightsLoadingId(jobId);
     setInsightsError("");
     try {
+      const record = records.find((item) => item.id === jobId);
+      if (!record || !["instagram", "x"].includes(record.platform)) {
+        throw new Error("Post analytics are not available for this platform yet.");
+      }
+      const endpoint = record.platform === "x"
+        ? "x"
+        : "instagram";
       const result = await apiRequest<MediaInsightsResponse>(
-        `/workspaces/${workspaceId}/analytics/instagram/publishing-jobs/${jobId}`,
+        `/workspaces/${workspaceId}/analytics/${endpoint}/publishing-jobs/${jobId}`,
       );
       setInsightsByJob((current) => ({ ...current, [jobId]: result }));
     } catch (err) {
@@ -173,7 +183,7 @@ export default function PublishedPage() {
                   <p>Scheduled: {new Date(record.scheduled_at).toLocaleString()}</p>
                   <p>Attempts: {record.attempts} / {record.max_attempts}</p>
                   {record.finished_at && <p>Finished: {new Date(record.finished_at).toLocaleString()}</p>}
-                  {record.provider_post_id && <p className="break-all">Instagram media ID: {record.provider_post_id}</p>}
+                  {record.provider_post_id && <p className="break-all">{record.platform === "instagram" ? "Instagram media ID" : "Provider post ID"}: {record.provider_post_id}</p>}
                 </div>
                 {record.attempt_history?.length > 0 && (
                   <div className="mt-4 rounded-xl bg-slate-50 p-3">
@@ -213,7 +223,7 @@ export default function PublishedPage() {
                   </div>
                 )}
                 {record.last_error && <p className="mt-3 rounded-lg border border-red-100 bg-red-50 p-3 text-xs text-red-700">{record.last_error}</p>}
-                {record.status === "published" && record.platform === "instagram" && (
+                {record.status === "published" && ["instagram", "x"].includes(record.platform) && (
                   <div className="mt-3">
                     <button
                       type="button"
@@ -221,7 +231,7 @@ export default function PublishedPage() {
                       onClick={() => loadMediaInsights(record.id)}
                       className="rounded-lg border border-violet-200 px-3 py-2 text-xs font-semibold text-violet-700 hover:bg-violet-50 disabled:cursor-not-allowed disabled:opacity-50"
                     >
-                      {insightsLoadingId === record.id ? "Loading insights…" : insightsByJob[record.id] ? "Refresh insights" : "View post insights"}
+                      {insightsLoadingId === record.id ? "Loading insights…" : insightsByJob[record.id] ? "Refresh post insights" : "View post insights"}
                     </button>
                     {insightsByJob[record.id] && (
                       <div className="mt-3 grid gap-2 sm:grid-cols-3 lg:grid-cols-4">
@@ -229,7 +239,7 @@ export default function PublishedPage() {
                           const value = metric.values[metric.values.length - 1]?.value;
                           return (
                             <div key={metric.name} className="rounded-lg bg-slate-50 px-3 py-2">
-                              <p className="text-[11px] text-slate-500">{metric.title || metric.name}</p>
+                              <p className="text-[11px] text-slate-500">{metric.title || metric.name}{metric.group ? ` · ${metric.group.replaceAll("_", " ")}` : ""}</p>
                               <p className="mt-1 text-lg font-semibold text-slate-800">{typeof value === "number" ? value.toLocaleString() : value ?? "—"}</p>
                             </div>
                           );
@@ -238,7 +248,7 @@ export default function PublishedPage() {
                     )}
                   </div>
                 )}
-                {record.status === "unknown" && <p className="mt-2 text-xs font-medium text-orange-700">Check Instagram before attempting another publish to avoid duplicates.</p>}
+                {record.status === "unknown" && <p className="mt-2 text-xs font-medium text-orange-700">Check the platform before attempting another publish to avoid duplicates.</p>}
                 {record.status === "failed" && (
                   <button type="button" disabled={retryingId !== ""} onClick={() => retryJob(record.id)} className="mt-3 rounded-lg bg-violet-600 px-3 py-2 text-xs font-semibold text-white hover:bg-violet-700 disabled:cursor-not-allowed disabled:opacity-50">
                     {retryingId === record.id ? "Queueing retry…" : "Retry publishing"}
