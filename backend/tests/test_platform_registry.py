@@ -44,7 +44,7 @@ def test_x_oauth_setup_is_separate_from_paid_publishing_capabilities() -> None:
     platform = get_platform_definition("x")
     assert platform is not None
     assert platform.status == "setup"
-    assert platform.publishing_formats == ("text",)
+    assert platform.publishing_formats == ("text", "image", "gif", "video")
     assert platform.supports_scheduling is True
     assert "X_PUBLISHING_ENABLED=false" in platform.notes
     assert "higher per-post price" in platform.notes
@@ -58,4 +58,4 @@ def test_public_platform_catalogue_contains_no_credentials() -> None:
     assert payload[0]["status"] == "available"
     assert payload[1]["status"] == "setup"
     assert payload[3]["status"] == "setup"
-    assert payload[3]["publishing_formats"] == ["text"]
+    assert payload[3]["publishing_formats"] == ["text", "image", "gif", "video"]
