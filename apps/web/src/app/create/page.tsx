@@ -13,6 +13,27 @@ function platformLabel(platform: string): string {
   return ({ instagram: "Instagram", facebook: "Facebook Page", linkedin: "LinkedIn", x: "X" } as Record<string, string>)[platform] || platform;
 }
 
+function isMediaAllowedForPlatform(platform: string, asset: MediaAsset): boolean {
+  if (platform === "instagram") return asset.content_type === "image/jpeg" || asset.content_type === "video/mp4";
+  if (platform === "facebook") return asset.content_type === "image/jpeg" || asset.content_type === "image/png" || asset.content_type === "video/mp4";
+  if (platform === "linkedin") {
+    if (asset.content_type === "image/jpeg" || asset.content_type === "image/png" || asset.content_type === "image/gif") {
+      return asset.size_bytes <= 20 * 1024 * 1024;
+    }
+    return asset.content_type === "video/mp4" && asset.size_bytes >= 75 * 1024 && asset.size_bytes <= 500 * 1024 * 1024;
+  }
+  if (platform === "x") {
+    if (asset.content_type === "video/mp4") return asset.size_bytes <= 512 * 1024 * 1024;
+    if (asset.content_type === "image/gif") return asset.size_bytes <= 5 * 1024 * 1024;
+    return ["image/jpeg", "image/png", "image/webp"].includes(asset.content_type) && asset.size_bytes <= 5 * 1024 * 1024;
+  }
+  return false;
+}
+
+function maxMediaCount(platform: string): number {
+  return platform === "x" ? 4 : 1;
+}
+
 function platformMediaHint(platform: string): string {
   return ({
     instagram: "Instagram supports one JPEG image or one MP4 Reel. Public HTTPS media delivery must be configured.",
@@ -329,7 +350,15 @@ export default function CreatePostPage() {
                   <span className="text-xs tabular-nums text-slate-400">{caption.length.toLocaleString()} / {maxCaptionLength.toLocaleString()}</span>
                 </div>
                 <label htmlFor="publish-account" className="sr-only">Choose a social account</label>
-                <select id="publish-account" value={selectedAccountId} onChange={(event) => setSelectedAccountId(event.target.value)} disabled={socialAccounts.length === 0} className="mt-2 h-11 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm">
+                <select id="publish-account" value={selectedAccountId} onChange={(event) => {
+                  const nextAccountId = event.target.value;
+                  const nextPlatform = socialAccounts.find((account) => account.id === nextAccountId)?.platform || "instagram";
+                  setSelectedAccountId(nextAccountId);
+                  setSelectedMediaIds((ids) => ids.filter((id) => {
+                    const asset = media.find((item) => item.id === id);
+                    return asset && isMediaAllowedForPlatform(nextPlatform, asset);
+                  }).slice(0, maxMediaCount(nextPlatform)));
+                }} disabled={socialAccounts.length === 0} className="mt-2 h-11 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm">
                   {socialAccounts.length === 0 ? <option value="">No active social account connected</option> : socialAccounts.map((account) => <option key={account.id} value={account.id}>{platformLabel(account.platform)} · {account.account_name}</option>)}
                 </select>
                 <p className="mt-2 text-xs text-slate-500">Select one connected account. Each post currently targets one platform at a time.</p>
@@ -346,14 +375,22 @@ export default function CreatePostPage() {
                     {media.map((asset) => {
                       const selected = selectedMediaIds.includes(asset.id);
                       return <label key={asset.id} className={`flex cursor-pointer items-center gap-3 rounded-lg border p-3 transition ${selected ? "border-violet-400 bg-violet-50" : "border-slate-100 hover:border-slate-300"}`}>
-                        <input type="checkbox" checked={selected} onChange={(event) => setSelectedMediaIds((ids) => event.target.checked ? [...ids, asset.id] : ids.filter((id) => id !== asset.id))} />
+                        <input
+                          type="checkbox"
+                          checked={selected}
+                          disabled={!isMediaAllowedForPlatform(selectedPlatform, asset) || (!selected && selectedMediaIds.length >= maxMediaCount(selectedPlatform)) || (selectedPlatform === "x" && !selected && selectedMediaIds.some((id) => {
+                            const chosen = media.find((item) => item.id === id);
+                            return Boolean(chosen && (chosen.content_type === "video/mp4" || chosen.content_type === "image/gif" || asset.content_type === "video/mp4" || asset.content_type === "image/gif"));
+                          }))}
+                          onChange={(event) => setSelectedMediaIds((ids) => event.target.checked ? [...ids, asset.id] : ids.filter((id) => id !== asset.id))}
+                        />
                         <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-white text-violet-600">{asset.content_type.startsWith("video/") ? "▶" : "▧"}</span>
                         <span className="min-w-0"><span className="block truncate text-xs font-semibold text-slate-700">{asset.original_filename}</span><span className="mt-1 block text-[10px] text-slate-400">{(asset.size_bytes / (1024 * 1024)).toFixed(1)} MB</span></span>
                       </label>;
                     })}
                   </div>
                 )}
-                <p className="mt-3 text-xs text-slate-400">{selectedMediaIds.length} file{selectedMediaIds.length === 1 ? "" : "s"} selected</p>
+                <p className="mt-3 text-xs text-slate-400">{selectedMediaIds.length} file{selectedMediaIds.length === 1 ? "" : "s"} selected · Up to {maxMediaCount(selectedPlatform)} for {platformLabel(selectedPlatform)}</p>
               </section>
               <div className="mt-2 flex items-center justify-between text-xs text-slate-400">
                 <span>Up to {maxCaptionLength.toLocaleString()} characters</span>
