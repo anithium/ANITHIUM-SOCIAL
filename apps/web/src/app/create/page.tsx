@@ -38,6 +38,8 @@ export default function CreatePostPage() {
   const [deletingId, setDeletingId] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const selectedPlatform = socialAccounts.find((account) => account.id === selectedAccountId)?.platform || "instagram";
+  const maxCaptionLength = selectedPlatform === "instagram" ? 2200 : selectedPlatform === "linkedin" ? 3000 : selectedPlatform === "x" ? 280 : 20000;
 
   useEffect(() => {
     let active = true;
@@ -316,7 +318,7 @@ export default function CreatePostPage() {
                 id="post-caption"
                 value={caption}
                 onChange={(event) => setCaption(event.target.value)}
-                maxLength={20000}
+                maxLength={maxCaptionLength}
                 rows={12}
                 placeholder="What would you like to share with your audience?"
                 className="mt-3 min-h-64 w-full resize-y rounded-xl border border-slate-200 bg-white p-4 text-sm leading-7 outline-none transition focus:border-violet-400 focus:ring-4 focus:ring-violet-100"
@@ -324,7 +326,7 @@ export default function CreatePostPage() {
               <section className="mt-5 rounded-xl border border-slate-200 p-4">
                 <div className="mb-3 flex items-center justify-between gap-3">
                   <label htmlFor="publish-account" className="text-sm font-semibold text-slate-700">Publish to a social account</label>
-                  <span className="text-xs tabular-nums text-slate-400">{caption.length.toLocaleString()} / 20,000</span>
+                  <span className="text-xs tabular-nums text-slate-400">{caption.length.toLocaleString()} / {maxCaptionLength.toLocaleString()}</span>
                 </div>
                 <label htmlFor="publish-account" className="sr-only">Choose a social account</label>
                 <select id="publish-account" value={selectedAccountId} onChange={(event) => setSelectedAccountId(event.target.value)} disabled={socialAccounts.length === 0} className="mt-2 h-11 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm">
@@ -354,11 +356,11 @@ export default function CreatePostPage() {
                 <p className="mt-3 text-xs text-slate-400">{selectedMediaIds.length} file{selectedMediaIds.length === 1 ? "" : "s"} selected</p>
               </section>
               <div className="mt-2 flex items-center justify-between text-xs text-slate-400">
-                <span>Up to 20,000 characters</span>
-                <span>{Math.max(0, 20_000 - caption.length).toLocaleString()} remaining</span>
+                <span>Up to {maxCaptionLength.toLocaleString()} characters</span>
+                <span>{Math.max(0, maxCaptionLength - caption.length).toLocaleString()} remaining</span>
               </div>
               <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-100" aria-hidden="true">
-                <div className={`h-full rounded-full ${caption.length > 19_000 ? "bg-amber-500" : "bg-violet-500"}`} style={{ width: `${Math.min(100, caption.length / 20_000 * 100)}%` }} />
+                <div className={`h-full rounded-full ${caption.length > maxCaptionLength * 0.95 ? "bg-amber-500" : "bg-violet-500"}`} style={{ width: `${Math.min(100, caption.length / maxCaptionLength * 100)}%` }} />
               </div>
               <section className="mt-5 rounded-xl border border-slate-200 p-4">
                 <label htmlFor="schedule-at" className="text-sm font-semibold text-slate-700">Schedule publishing</label>
@@ -373,7 +375,7 @@ export default function CreatePostPage() {
               </div>
             </form>
             <p className="mt-6 rounded-xl bg-violet-50 p-4 text-xs leading-5 text-violet-800">
-              {platformMediaHint(socialAccounts.find((account) => account.id === selectedAccountId)?.platform || "instagram")} Schedule times use your device timezone.
+              {platformMediaHint(selectedPlatform)} Schedule times use your device timezone.
             </p>
           </section>
 
