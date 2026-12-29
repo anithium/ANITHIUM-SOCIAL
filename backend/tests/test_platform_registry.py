@@ -47,7 +47,7 @@ def test_x_oauth_setup_is_separate_from_paid_publishing_capabilities() -> None:
     assert platform.publishing_formats == ("text",)
     assert platform.supports_scheduling is True
     assert "X_PUBLISHING_ENABLED=false" in platform.notes
-    assert "quotas" in platform.notes
+    assert "higher per-post price" in platform.notes
 
 
 def test_public_platform_catalogue_contains_no_credentials() -> None:
