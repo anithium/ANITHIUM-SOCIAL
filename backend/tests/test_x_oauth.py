@@ -44,7 +44,7 @@ def test_x_token_payload_parses_expiry_refresh_token_and_list_scopes() -> None:
         "access_token": "access-secret",
         "expires_in": 7200,
         "refresh_token": "refresh-secret",
-        "scope": ["tweet.read", "tweet.write", "users.read", "offline.access"],
+        "scope": ["tweet.read", "tweet.write", "users.read", "media", "offline.access"],
     })
     assert token == "access-secret"
     assert expires == 7200
