@@ -43,6 +43,8 @@ class Settings(BaseSettings):
     x_client_id: str = ""
     x_client_secret: str = ""
     x_redirect_uri: str = "http://localhost:8001/api/v1/integrations/x/callback"
+    x_publishing_enabled: bool = False
+    x_allow_url_posts: bool = False
 
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
