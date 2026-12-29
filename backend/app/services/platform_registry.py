@@ -67,7 +67,7 @@ PLATFORMS: tuple[PlatformDefinition, ...] = (
         supports_scheduling=True,
         supports_analytics=False,
         supports_media=True,
-        notes="LinkedIn member text/image/video publishing and scheduling are implemented. Organization Page publishing requires additional API work and LinkedIn product access, approval and permissions.",
+        notes="LinkedIn member and administered organization Page text/image/video publishing and scheduling are implemented. Organization discovery requires Community Management API product access and the corresponding organization scopes.",
     ),
     PlatformDefinition(
         key="x",
