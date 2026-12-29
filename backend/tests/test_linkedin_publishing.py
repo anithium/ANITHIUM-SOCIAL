@@ -133,7 +133,10 @@ def test_linkedin_image_upload_registers_member_image_and_uploads_bytes() -> Non
     upload_call = client.put.await_args
     assert upload_call.args == ("https://www.linkedin.com/dms-uploads/signed-upload",)
     assert upload_call.kwargs["content"] == image
-    assert upload_call.kwargs["headers"] == {"Content-Type": "image/jpeg"}
+    assert upload_call.kwargs["headers"] == {
+        "Authorization": "Bearer private-access-token",
+        "Content-Type": "image/jpeg",
+    }
 
 
 def test_linkedin_image_upload_rejects_untrusted_upload_url() -> None:
