@@ -65,9 +65,9 @@ PLATFORMS: tuple[PlatformDefinition, ...] = (
         account_targets=("person", "organization"),
         publishing_formats=("text", "image", "video"),
         supports_scheduling=True,
-        supports_analytics=False,
+        supports_analytics=True,
         supports_media=True,
-        notes="LinkedIn member and administered organization Page text/image/video publishing and scheduling are implemented. Organization discovery requires Community Management API product access and the corresponding organization scopes.",
+        notes="LinkedIn member and administered organization Page text/image/video publishing and scheduling are implemented. Organization Page share analytics are available through the Community Management API for approved administrator accounts; personal member analytics are not enabled.",
     ),
     PlatformDefinition(
         key="x",
