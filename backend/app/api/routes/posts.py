@@ -14,10 +14,14 @@ from app.db.models import ActivityLog, MediaAsset, Notification, Post, PostMedia
 from app.db.session import get_db
 from app.core.config import settings
 from app.core.security import decrypt_secret
-from app.api.routes.media import create_public_media_url
+from app.api.routes.media import create_public_media_url, storage_path
 from app.schemas.posts import PostCreateRequest, PostResponse, PostUpdateRequest
 from app.services.facebook_publishing import publish_facebook_page_post
-from app.services.linkedin_publishing import publish_linkedin_member_text_post
+from app.services.linkedin_publishing import (
+    publish_linkedin_member_image_post,
+    publish_linkedin_member_text_post,
+    upload_linkedin_member_image,
+)
 
 router = APIRouter(prefix="/workspaces/{workspace_id}/posts", tags=["posts"])
 
@@ -730,9 +734,13 @@ async def publish_post_now(
         if asset and asset.content_type not in {"image/jpeg", "image/png", "video/mp4"}:
             raise HTTPException(status_code=422, detail="Facebook Pages support JPEG/PNG images, MP4 videos, or text-only posts.")
     else:
-        if media_items:
-            raise HTTPException(status_code=422, detail="LinkedIn member publishing currently supports text-only posts.")
-        asset = None
+        if len(media_items) > 1:
+            raise HTTPException(status_code=422, detail="LinkedIn member posts support at most one image.")
+        asset = media_items[0][1] if media_items else None
+        if asset is not None and asset.content_type not in {"image/jpeg", "image/png", "image/gif"}:
+            raise HTTPException(status_code=422, detail="LinkedIn member posts support JPEG, PNG, or GIF images.")
+        if asset is not None and asset.size_bytes > 20 * 1024 * 1024:
+            raise HTTPException(status_code=413, detail="LinkedIn images must be 20 MiB or smaller.")
         if account.token_type != "MEMBER" or "w_member_social" not in (account.scopes or []):
             raise HTTPException(status_code=409, detail="Reconnect LinkedIn and grant the Share on LinkedIn permission before publishing.")
         if not (variant.caption or post.caption).strip():
@@ -777,13 +785,34 @@ async def publish_post_now(
                     media_content_type=asset.content_type if asset is not None else None,
                 )
             elif account.platform == "linkedin":
-                provider_post_id = await publish_linkedin_member_text_post(
-                    client,
-                    access_token=access_token,
-                    member_id=account.provider_account_id,
-                    commentary=variant.caption or post.caption,
-                    api_version=settings.linkedin_api_version,
-                )
+                commentary = variant.caption or post.caption
+                if asset is None:
+                    provider_post_id = await publish_linkedin_member_text_post(
+                        client,
+                        access_token=access_token,
+                        member_id=account.provider_account_id,
+                        commentary=commentary,
+                        api_version=settings.linkedin_api_version,
+                    )
+                else:
+                    image_bytes = await asyncio.to_thread(storage_path(asset.storage_key).read_bytes)
+                    image_urn = await upload_linkedin_member_image(
+                        client,
+                        access_token=access_token,
+                        member_id=account.provider_account_id,
+                        image_bytes=image_bytes,
+                        content_type=asset.content_type,
+                        api_version=settings.linkedin_api_version,
+                    )
+                    provider_post_id = await publish_linkedin_member_image_post(
+                        client,
+                        access_token=access_token,
+                        member_id=account.provider_account_id,
+                        commentary=commentary,
+                        image_urn=image_urn,
+                        image_title=asset.original_filename,
+                        api_version=settings.linkedin_api_version,
+                    )
             else:
                 if asset.content_type == "image/jpeg":
                     container_response = await client.post(
@@ -940,8 +969,10 @@ async def schedule_post(
     )):
         raise HTTPException(status_code=422, detail="Facebook scheduling supports text-only posts or one JPEG/PNG image or MP4 video")
     elif account.platform == "linkedin":
-        if media_items:
-            raise HTTPException(status_code=422, detail="LinkedIn member scheduling currently supports text-only posts")
+        if len(media_items) > 1 or (media_items and media_items[0][1].content_type not in {"image/jpeg", "image/png", "image/gif"}):
+            raise HTTPException(status_code=422, detail="LinkedIn member scheduling supports text-only posts or one JPEG/PNG/GIF image")
+        if media_items and media_items[0][1].size_bytes > 20 * 1024 * 1024:
+            raise HTTPException(status_code=413, detail="LinkedIn images must be 20 MiB or smaller.")
         if account.token_type != "MEMBER" or "w_member_social" not in (account.scopes or []):
             raise HTTPException(status_code=409, detail="Reconnect LinkedIn and grant the Share on LinkedIn permission before scheduling.")
         if not (variant.caption or post.caption).strip() or len(variant.caption or post.caption) > 3000:
