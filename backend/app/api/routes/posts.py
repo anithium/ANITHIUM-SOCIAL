@@ -241,7 +241,33 @@ async def list_posts(
         .limit(limit)
         .offset(offset)
     )
-    return [PostResponse.model_validate(post) for post in result.scalars().all()]
+    posts = result.scalars().all()
+    if not posts:
+        return []
+
+    target_result = await db.execute(
+        select(PostVariant, SocialAccount)
+        .join(SocialAccount, SocialAccount.id == PostVariant.social_account_id)
+        .where(
+            PostVariant.post_id.in_([post.id for post in posts]),
+            SocialAccount.workspace_id == workspace_id,
+        )
+        .order_by(PostVariant.created_at.asc(), PostVariant.id.asc())
+    )
+    targets_by_post: dict[UUID, list[dict[str, object]]] = {}
+    for variant, account in target_result.all():
+        targets_by_post.setdefault(variant.post_id, []).append({
+            "social_account_id": account.id,
+            "platform": account.platform,
+            "account_name": account.account_name,
+        })
+
+    return [
+        PostResponse.model_validate(post).model_copy(
+            update={"targets": targets_by_post.get(post.id, [])}
+        )
+        for post in posts
+    ]
 
 
 @router.post("", response_model=PostResponse, status_code=status.HTTP_201_CREATED)
