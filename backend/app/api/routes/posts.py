@@ -847,7 +847,7 @@ async def publish_post_now(
                 provider_post_id = publish_data.get("id")
                 if not isinstance(provider_post_id, str) or not provider_post_id:
                     raise HTTPException(status_code=502, detail="Meta did not confirm the published media ID.")
-        except httpx.TimeoutException:
+    except httpx.TimeoutException:
         post.status = "unknown"
         variant.status = "unknown"
         await db.commit()
