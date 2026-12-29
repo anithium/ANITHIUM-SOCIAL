@@ -44,8 +44,8 @@ def validate_x_media(items: list[tuple[str, int]]) -> str:
             raise HTTPException(status_code=413, detail="X videos must be 512 MiB or smaller.")
         return "video"
     if len(items) == 1 and items[0][0] == "image/gif":
-        if not 1 <= items[0][1] <= 15 * 1024 * 1024:
-            raise HTTPException(status_code=413, detail="X animated GIFs must be 15 MiB or smaller.")
+        if not 1 <= items[0][1] <= _MAX_IMAGE_BYTES:
+            raise HTTPException(status_code=413, detail="X animated GIFs must be 5 MiB or smaller with the simple upload endpoint.")
         return "gif"
     if len(items) > 4:
         raise HTTPException(status_code=422, detail="X posts support up to four images.")
