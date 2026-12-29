@@ -46,6 +46,7 @@ export default function CalendarPage() {
   const [posts, setPosts] = useState<Post[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const [currentRole, setCurrentRole] = useState("");
   const [busyPostId, setBusyPostId] = useState("");
   const [reschedulePostId, setReschedulePostId] = useState("");
