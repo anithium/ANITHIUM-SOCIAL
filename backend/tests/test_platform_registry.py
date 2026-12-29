@@ -37,6 +37,7 @@ def test_linkedin_support_discloses_provider_access_dependency() -> None:
     linkedin = get_platform_definition("linkedin")
     assert linkedin is not None
     assert linkedin.account_targets == ("person", "organization")
+    assert linkedin.supports_analytics is True
     assert "product access" in linkedin.notes
 
 
