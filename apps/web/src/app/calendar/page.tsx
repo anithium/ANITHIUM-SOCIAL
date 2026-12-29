@@ -48,6 +48,8 @@ export default function CalendarPage() {
   const [error, setError] = useState("");
   const [currentRole, setCurrentRole] = useState("");
   const [busyPostId, setBusyPostId] = useState("");
+  const [reschedulePostId, setReschedulePostId] = useState("");
+  const [rescheduleAt, setRescheduleAt] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [calendarView, setCalendarView] = useState<"month" | "week">("month");
   const [selectedDateKey, setSelectedDateKey] = useState("");
@@ -112,6 +114,46 @@ export default function CalendarPage() {
       if (version === requestVersion.current) setError(err instanceof Error ? err.message : "Unable to load more posts.");
     } finally {
       setLoadingMore(false);
+    }
+  }
+
+  async function reschedulePost(post: Post) {
+    if (!workspaceId || !rescheduleAt || busyPostId) return;
+    const nextDate = new Date(rescheduleAt);
+    if (Number.isNaN(nextDate.getTime()) || nextDate.getTime() <= Date.now()) {
+      setError("Choose a future date and time.");
+      return;
+    }
+    setBusyPostId(post.id);
+    setError("");
+    setNotice("");
+    try {
+      // The API currently exposes cancellation and scheduling as separate
+      // state transitions. If the second request fails, keep the post as a
+      // draft and tell the user rather than pretending it is still scheduled.
+      await apiRequest(`/workspaces/${workspaceId}/posts/${post.id}/schedule`, { method: "DELETE" });
+      setPosts((items) => items.map((item) => item.id === post.id
+        ? { ...item, status: "draft", scheduled_at: null }
+        : item));
+      try {
+        const result = await apiRequest<{ status: string; scheduled_at: string }>(
+          `/workspaces/${workspaceId}/posts/${post.id}/schedule`,
+          { method: "POST", body: JSON.stringify({ scheduled_at: nextDate.toISOString() }) },
+        );
+        setPosts((items) => items.map((item) => item.id === post.id
+          ? { ...item, status: "scheduled", scheduled_at: result.scheduled_at }
+          : item));
+        setNotice(`Post rescheduled for ${new Date(result.scheduled_at).toLocaleString()}.`);
+      } catch (scheduleError) {
+        setNotice("The previous schedule was cancelled, but the new time could not be saved. The post is now a draft; please schedule it again.");
+        throw scheduleError;
+      }
+      setReschedulePostId("");
+      setRescheduleAt("");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to reschedule this post.");
+    } finally {
+      setBusyPostId("");
     }
   }
 
@@ -275,11 +317,26 @@ export default function CalendarPage() {
                 <div className="flex flex-wrap items-center gap-2">
                   <span className={`w-fit rounded-full px-3 py-1 text-xs font-medium ${statusStyles[post.status] || statusStyles.draft}`}>{post.status}</span>
                   {post.approval_status !== "not_required" && <span className={`w-fit rounded-full px-3 py-1 text-xs font-medium ${post.approval_status === "approved" ? "bg-emerald-50 text-emerald-700" : post.approval_status === "pending" ? "bg-violet-50 text-violet-700" : "bg-rose-50 text-rose-700"}`}>{post.approval_status.replace("_", " ")}</span>}
+                  {post.status === "scheduled" && (currentRole === "owner" || currentRole === "editor") && <button type="button" disabled={Boolean(busyPostId)} onClick={() => {
+                    setReschedulePostId(reschedulePostId === post.id ? "" : post.id);
+                    setRescheduleAt(post.scheduled_at ? new Date(new Date(post.scheduled_at).getTime() - new Date(post.scheduled_at).getTimezoneOffset() * 60000).toISOString().slice(0, 16) : "");
+                    setError("");
+                  }} className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-50">Reschedule</button>}
                   {post.approval_status === "pending" && (currentRole === "owner" || currentRole === "approver") && <div className="flex gap-2">
                     <button type="button" disabled={Boolean(busyPostId)} onClick={() => void reviewPost(post, "approve")} className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50">{busyPostId === post.id ? "Saving…" : "Approve"}</button>
                     <button type="button" disabled={Boolean(busyPostId)} onClick={() => void reviewPost(post, "reject")} className="rounded-lg border border-rose-200 px-3 py-1.5 text-xs font-semibold text-rose-600 disabled:opacity-50">Reject</button>
                   </div>}
                 </div>
+                {reschedulePostId === post.id && <div className="w-full rounded-xl border border-violet-100 bg-violet-50/50 p-3 sm:basis-full">
+                  <label className="grid gap-1.5 text-xs font-semibold text-slate-600">New publishing time
+                    <input type="datetime-local" value={rescheduleAt} onChange={(event) => setRescheduleAt(event.target.value)} min={new Date(Date.now() + 60000).toISOString().slice(0, 16)} className="h-10 rounded-lg border border-slate-200 bg-white px-3 text-sm font-normal" />
+                  </label>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <button type="button" disabled={busyPostId === post.id || !rescheduleAt} onClick={() => void reschedulePost(post)} className="rounded-lg bg-violet-600 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">{busyPostId === post.id ? "Saving…" : "Save new time"}</button>
+                    <button type="button" disabled={busyPostId === post.id} onClick={() => setReschedulePostId("")} className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600">Cancel</button>
+                  </div>
+                  <p className="mt-2 text-[11px] text-slate-500">Uses your device timezone. The current schedule is cancelled before the new time is submitted.</p>
+                </div>}
               </article>;
             })}
           </div>
