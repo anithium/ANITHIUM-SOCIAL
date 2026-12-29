@@ -44,8 +44,8 @@ def test_x_oauth_setup_is_separate_from_paid_publishing_capabilities() -> None:
     platform = get_platform_definition("x")
     assert platform is not None
     assert platform.status == "setup"
-    assert platform.publishing_formats == ()
-    assert platform.supports_scheduling is False
+    assert platform.publishing_formats == ("text",)
+    assert platform.supports_scheduling is True
     assert "paid API tier" in platform.notes
     assert "quotas" in platform.notes
 
