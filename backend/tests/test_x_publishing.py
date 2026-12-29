@@ -105,7 +105,7 @@ def test_x_media_validation_rejects_more_than_four_images() -> None:
     "items",
     [
         [("image/jpeg", 5 * 1024 * 1024 + 1)],
-        [("image/gif", 1024)],
+        [("image/gif", 1024), ("image/jpeg", 1024)],
         [("video/mp4", 512 * 1024 * 1024 + 1)],
         [("video/mp4", 1024), ("image/jpeg", 1024)],
     ],
