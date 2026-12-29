@@ -199,3 +199,49 @@ def test_x_video_upload_rejects_processing_failure(tmp_path: Path) -> None:
             total_bytes=5,
         ))
     assert exc.value.status_code == 422
+
+
+def test_x_media_validation_accepts_one_animated_gif() -> None:
+    assert validate_x_media([("image/gif", 1024)]) == "gif"
+
+
+def test_x_media_validation_rejects_gif_mixed_with_other_images() -> None:
+    with pytest.raises(HTTPException):
+        validate_x_media([("image/gif", 1024), ("image/jpeg", 1024)])
+
+
+def test_x_gif_upload_uses_tweet_gif_category(tmp_path: Path) -> None:
+    image = tmp_path / "animation.gif"
+    image.write_bytes(b"gif-data")
+    client = AsyncMock(spec=httpx.AsyncClient)
+    client.post.return_value = httpx.Response(200, json={"data": {"id": "gif-123"}})
+    media_id = asyncio.run(upload_x_image(
+        client,
+        access_token="token",
+        file_path=image,
+        content_type="image/gif",
+    ))
+    assert media_id == "gif-123"
+    assert client.post.await_args.kwargs["data"] == {"media_category": "tweet_gif"}
+
+
+def test_x_video_upload_waits_until_processing_succeeds(tmp_path: Path, monkeypatch) -> None:
+    video = tmp_path / "clip.mp4"
+    video.write_bytes(b"video")
+    client = AsyncMock(spec=httpx.AsyncClient)
+    client.post.side_effect = [
+        httpx.Response(202, json={"data": {"id": "123456"}}),
+        httpx.Response(204),
+        httpx.Response(200, json={"data": {"processing_info": {"state": "pending", "check_after_secs": 1}}}),
+    ]
+    client.get.return_value = httpx.Response(200, json={"data": {"processing_info": {"state": "succeeded"}}})
+    monkeypatch.setattr("app.services.x_publishing.asyncio.sleep", AsyncMock())
+
+    media_id = asyncio.run(upload_x_video(
+        client,
+        access_token="token",
+        file_path=video,
+        total_bytes=5,
+    ))
+    assert media_id == "123456"
+    client.get.assert_awaited_once()
