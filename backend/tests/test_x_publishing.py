@@ -245,3 +245,23 @@ def test_x_video_upload_waits_until_processing_succeeds(tmp_path: Path, monkeypa
     ))
     assert media_id == "123456"
     client.get.assert_awaited_once()
+
+
+def test_x_text_validation_allows_empty_caption_when_media_is_attached() -> None:
+    assert validate_x_text("", allow_empty=True) == ""
+
+
+def test_x_media_only_post_sends_empty_text_and_media_ids() -> None:
+    client = AsyncMock(spec=httpx.AsyncClient)
+    client.post.return_value = httpx.Response(201, json={"data": {"id": "media-post"}})
+    post_id = asyncio.run(publish_x_text_post(
+        client,
+        access_token="token",
+        text="",
+        media_ids=["media-1"],
+    ))
+    assert post_id == "media-post"
+    assert client.post.await_args.kwargs["json"] == {
+        "text": "",
+        "media": {"media_ids": ["media-1"]},
+    }
