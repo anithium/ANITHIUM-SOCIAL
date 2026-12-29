@@ -8,7 +8,7 @@ from typing import Any
 import httpx
 from fastapi import HTTPException
 
-_URL_PATTERN = re.compile(r"(?:https?://|www\\.)", re.IGNORECASE)
+_URL_PATTERN = re.compile(r"(?:https?://|www\.)", re.IGNORECASE)
 _X_API = "https://api.x.com/2"
 _IMAGE_TYPES = {"image/jpeg", "image/png", "image/webp", "image/gif"}
 _MAX_IMAGE_BYTES = 5 * 1024 * 1024
