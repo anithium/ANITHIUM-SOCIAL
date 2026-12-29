@@ -56,6 +56,7 @@ docker compose exec api alembic upgrade head
 - `GET /api/v1/integrations/facebook/callback` — verify Facebook permissions, discover Pages with publishing and analytics tasks, and encrypt/save Page tokens
 - `GET /api/v1/integrations/linkedin/connect?workspace_id=...` — begin LinkedIn OAuth with member and organization publishing scopes (requires the appropriate LinkedIn Developer product access)
 - `GET /api/v1/integrations/linkedin/callback` — validate one-time OAuth state, exchange the authorization code, verify the member through LinkedIn UserInfo, discover approved administrator organization Page ACLs, verify organization profiles, and encrypt/save separate member and organization account records
+- `GET /api/v1/workspaces/{workspace_id}/analytics/linkedin/{account_id}` — fetch organic organization Page share statistics (impressions, unique impressions, clicks, likes, comments, shares and engagement) for approved administrator accounts; supports a rolling 12-month date window. Requires Community Management API product access and `rw_organization_admin`; personal member analytics and sponsored metrics are not included.
 - `GET /api/v1/platforms` — return platform capability and rollout status
 - `GET /api/v1/workspaces/{workspace_id}/social-accounts` — list connected accounts without exposing credentials
 - `GET /api/v1/workspaces` — list only workspaces the user belongs to
