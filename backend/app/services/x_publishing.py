@@ -5,7 +5,7 @@ import re
 import httpx
 from fastapi import HTTPException
 
-_URL_PATTERN = re.compile(r"(?:https?://|www\\.)", re.IGNORECASE)
+_URL_PATTERN = re.compile(r"(?:https?://|www\.)", re.IGNORECASE)
 
 
 def validate_x_text(text: str, *, allow_url_posts: bool = False) -> str:
