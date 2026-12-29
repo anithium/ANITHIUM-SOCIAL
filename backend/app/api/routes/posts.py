@@ -17,7 +17,7 @@ from app.core.security import decrypt_secret
 from app.api.routes.media import create_public_media_url, storage_path
 from app.schemas.posts import PostCreateRequest, PostResponse, PostUpdateRequest
 from app.services.facebook_publishing import publish_facebook_page_post
-from app.services.x_publishing import publish_x_text_post
+from app.services.x_publishing import publish_x_text_post, validate_x_text
 from app.services.linkedin_publishing import (
     publish_linkedin_member_image_post,
     publish_linkedin_member_text_post,
@@ -727,7 +727,7 @@ async def publish_post_now(
     )
     media_items = media_result.all()
     if account.platform == "x" and media_items:
-        raise HTTPException(status_code=422, detail="X scheduling currently supports text-only posts.")
+        raise HTTPException(status_code=422, detail="X publishing currently supports text-only posts.")
     if account.platform == "instagram":
         if len(media_items) != 1:
             raise HTTPException(status_code=422, detail="Instagram publishing requires exactly one image or video.")
@@ -746,8 +746,7 @@ async def publish_post_now(
             raise HTTPException(status_code=422, detail="X publishing currently supports text-only posts. Media uploads are not enabled.")
         if account.token_type != "USER" or "tweet.write" not in (account.scopes or []):
             raise HTTPException(status_code=409, detail="Reconnect X and grant the Post and User permissions before publishing.")
-        if not (variant.caption or post.caption).strip() or len(variant.caption or post.caption) > 280:
-            raise HTTPException(status_code=422, detail="X posts need text between 1 and 280 characters.")
+        validate_x_text(variant.caption or post.caption, allow_url_posts=settings.x_allow_url_posts)
     else:
         if len(media_items) > 1:
             raise HTTPException(status_code=422, detail="LinkedIn member posts support at most one media asset.")
@@ -1005,14 +1004,15 @@ async def schedule_post(
             raise HTTPException(status_code=503, detail="X publishing is disabled. Enable it only after configuring API credits and reviewing usage costs.")
         if account.token_type != "USER" or "tweet.write" not in (account.scopes or []):
             raise HTTPException(status_code=409, detail="Reconnect X and grant the Post and User permissions before scheduling.")
-        if not (variant.caption or post.caption).strip() or len(variant.caption or post.caption) > 280:
-            raise HTTPException(status_code=422, detail="X scheduled posts need text between 1 and 280 characters.")
+        validate_x_text(variant.caption or post.caption, allow_url_posts=settings.x_allow_url_posts)
     media_result = await db.execute(
         select(PostMedia, MediaAsset)
         .join(MediaAsset, MediaAsset.id == PostMedia.media_asset_id)
         .where(PostMedia.post_id == post_id, MediaAsset.workspace_id == workspace_id)
     )
     media_items = media_result.all()
+    if account.platform == "x" and media_items:
+        raise HTTPException(status_code=422, detail="X scheduling currently supports text-only posts.")
     if account.platform == "instagram":
         if len(media_items) != 1 or media_items[0][1].content_type not in {"image/jpeg", "video/mp4"}:
             raise HTTPException(status_code=422, detail="Instagram scheduling requires one JPEG image or MP4 video")
