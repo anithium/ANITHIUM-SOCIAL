@@ -746,7 +746,7 @@ async def publish_post_now(
         asset = x_assets[0] if x_assets else None
         if account.token_type != "USER" or not {"tweet.write", "media"}.issubset(set(account.scopes or [])):
             raise HTTPException(status_code=409, detail="Reconnect X and grant Post and Media permissions before publishing.")
-        validate_x_text(variant.caption or post.caption, allow_url_posts=settings.x_allow_url_posts)
+        validate_x_text(variant.caption or post.caption, allow_url_posts=settings.x_allow_url_posts, allow_empty=bool(x_assets))
     else:
         if len(media_items) > 1:
             raise HTTPException(status_code=422, detail="LinkedIn member posts support at most one media asset.")
@@ -1022,7 +1022,7 @@ async def schedule_post(
             raise HTTPException(status_code=503, detail="X publishing is disabled. Enable it only after configuring API credits and reviewing usage costs.")
         if account.token_type != "USER" or not {"tweet.write", "media"}.issubset(set(account.scopes or [])):
             raise HTTPException(status_code=409, detail="Reconnect X and grant Post and Media permissions before scheduling.")
-        validate_x_text(variant.caption or post.caption, allow_url_posts=settings.x_allow_url_posts)
+        validate_x_text(variant.caption or post.caption, allow_url_posts=settings.x_allow_url_posts, allow_empty=bool(media_items))
     media_result = await db.execute(
         select(PostMedia, MediaAsset)
         .join(MediaAsset, MediaAsset.id == PostMedia.media_asset_id)
