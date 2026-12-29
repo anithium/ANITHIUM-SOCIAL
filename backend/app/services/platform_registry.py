@@ -72,14 +72,14 @@ PLATFORMS: tuple[PlatformDefinition, ...] = (
     PlatformDefinition(
         key="x",
         name="X",
-        status="planned",
+        status="setup",
         auth_provider="x",
         account_targets=("user",),
-        publishing_formats=("text", "image", "video"),
-        supports_scheduling=True,
+        publishing_formats=(),
+        supports_scheduling=False,
         supports_analytics=False,
-        supports_media=True,
-        notes="Planned X integration; API access tier, quotas and costs must be confirmed before activation.",
+        supports_media=False,
+        notes="X OAuth 2.0 PKCE account connection is implemented. Publishing remains disabled until the paid API tier, post quotas, media upload costs and provider integration tests are confirmed.",
     ),
 )
 
