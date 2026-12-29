@@ -16,10 +16,15 @@ _MAX_VIDEO_BYTES = 512 * 1024 * 1024
 _CHUNK_BYTES = 8 * 1024 * 1024
 
 
-def validate_x_text(text: str, *, allow_url_posts: bool = False) -> str:
+def validate_x_text(
+    text: str,
+    *,
+    allow_url_posts: bool = False,
+    allow_empty: bool = False,
+) -> str:
     commentary = text.strip()
-    if not commentary:
-        raise HTTPException(status_code=422, detail="An X post needs text.")
+    if not commentary and not allow_empty:
+        raise HTTPException(status_code=422, detail="An X post needs text or media.")
     if len(commentary) > 280:
         raise HTTPException(status_code=422, detail="X posts cannot exceed 280 characters.")
     if not allow_url_posts and _URL_PATTERN.search(commentary):
@@ -188,7 +193,7 @@ async def publish_x_text_post(
     allow_url_posts: bool = False,
     media_ids: list[str] | None = None,
 ) -> str:
-    commentary = validate_x_text(text, allow_url_posts=allow_url_posts)
+    commentary = validate_x_text(text, allow_url_posts=allow_url_posts, allow_empty=bool(media_ids))
     payload: dict[str, Any] = {"text": commentary}
     if media_ids:
         payload["media"] = {"media_ids": media_ids}
