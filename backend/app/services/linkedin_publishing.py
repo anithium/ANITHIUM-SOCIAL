@@ -12,6 +12,7 @@ async def publish_linkedin_member_text_post(
     *,
     access_token: str,
     member_id: str,
+    organization: bool = False,
     commentary: str,
     api_version: str,
 ) -> str:
@@ -34,7 +35,7 @@ async def publish_linkedin_member_text_post(
             "Content-Type": "application/json",
         },
         json={
-            "author": f"urn:li:person:{member_id}",
+            "author": f"urn:li:{'organization' if organization else 'person'}:{member_id}",
             "commentary": text,
             "visibility": "PUBLIC",
             "distribution": {
@@ -79,6 +80,7 @@ async def upload_linkedin_member_image(
     *,
     access_token: str,
     member_id: str,
+    organization: bool = False,
     image_bytes: bytes,
     content_type: str,
     api_version: str,
@@ -102,7 +104,7 @@ async def upload_linkedin_member_image(
     response = await client.post(
         "https://api.linkedin.com/rest/images?action=initializeUpload",
         headers={**headers, "Content-Type": "application/json"},
-        json={"initializeUploadRequest": {"owner": f"urn:li:person:{member_id}"}},
+        json={"initializeUploadRequest": {"owner": f"urn:li:{'organization' if organization else 'person'}:{member_id}"}},
     )
     if response.status_code == 429:
         retry_after = response.headers.get("Retry-After")
@@ -146,6 +148,7 @@ async def publish_linkedin_member_image_post(
     *,
     access_token: str,
     member_id: str,
+    organization: bool = False,
     commentary: str,
     image_urn: str,
     image_title: str,
@@ -170,7 +173,7 @@ async def publish_linkedin_member_image_post(
             "Content-Type": "application/json",
         },
         json={
-            "author": f"urn:li:person:{member_id}",
+            "author": f"urn:li:{'organization' if organization else 'person'}:{member_id}",
             "commentary": text,
             "visibility": "PUBLIC",
             "distribution": {
@@ -216,6 +219,7 @@ async def upload_linkedin_member_video(
     *,
     access_token: str,
     member_id: str,
+    organization: bool = False,
     video_bytes: bytes,
     api_version: str,
 ) -> str:
@@ -242,7 +246,7 @@ async def upload_linkedin_member_video(
         headers={**headers, "Content-Type": "application/json"},
         json={
             "initializeUploadRequest": {
-                "owner": f"urn:li:person:{member_id}",
+                "owner": f"urn:li:{'organization' if organization else 'person'}:{member_id}",
                 "fileSizeBytes": len(video_bytes),
                 "uploadCaptions": False,
                 "uploadThumbnail": False,
@@ -381,6 +385,7 @@ async def publish_linkedin_member_video_post(
     *,
     access_token: str,
     member_id: str,
+    organization: bool = False,
     commentary: str,
     video_urn: str,
     api_version: str,
@@ -404,7 +409,7 @@ async def publish_linkedin_member_video_post(
             "Content-Type": "application/json",
         },
         json={
-            "author": f"urn:li:person:{member_id}",
+            "author": f"urn:li:{'organization' if organization else 'person'}:{member_id}",
             "commentary": text,
             "visibility": "PUBLIC",
             "distribution": {
