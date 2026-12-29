@@ -12,9 +12,9 @@ async def publish_linkedin_member_text_post(
     *,
     access_token: str,
     member_id: str,
-    organization: bool = False,
     commentary: str,
     api_version: str,
+    organization: bool = False,
 ) -> str:
     text = commentary.strip()
     if not text:
@@ -80,10 +80,10 @@ async def upload_linkedin_member_image(
     *,
     access_token: str,
     member_id: str,
-    organization: bool = False,
     image_bytes: bytes,
     content_type: str,
     api_version: str,
+    organization: bool = False,
 ) -> str:
     if not image_bytes:
         raise HTTPException(status_code=422, detail="The LinkedIn image is empty.")
@@ -148,11 +148,11 @@ async def publish_linkedin_member_image_post(
     *,
     access_token: str,
     member_id: str,
-    organization: bool = False,
     commentary: str,
     image_urn: str,
     image_title: str,
     api_version: str,
+    organization: bool = False,
 ) -> str:
     text = commentary.strip()
     if len(text) > 3000:
@@ -219,9 +219,9 @@ async def upload_linkedin_member_video(
     *,
     access_token: str,
     member_id: str,
-    organization: bool = False,
     video_bytes: bytes,
     api_version: str,
+    organization: bool = False,
 ) -> str:
     """Upload an MP4 to LinkedIn using its multipart Videos API workflow."""
     minimum_size = 75 * 1024
@@ -385,10 +385,10 @@ async def publish_linkedin_member_video_post(
     *,
     access_token: str,
     member_id: str,
-    organization: bool = False,
     commentary: str,
     video_urn: str,
     api_version: str,
+    organization: bool = False,
 ) -> str:
     text = commentary.strip()
     if len(text) > 3000:
