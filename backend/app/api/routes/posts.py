@@ -123,6 +123,13 @@ class ReviewDecisionRequest(BaseModel):
     comment: str = Field(default="", max_length=500)
 
 
+def validate_instagram_caption(caption: str) -> str:
+    """Reject Instagram captions above the provider's 2,200-character limit."""
+    if len(caption) > 2200:
+        raise HTTPException(status_code=422, detail="Instagram captions cannot exceed 2,200 characters.")
+    return caption
+
+
 def post_approval_allows_publish(required: bool, approval_status: str) -> bool:
     """Return whether workspace policy and the current review state allow publishing."""
     if approval_status in {"pending", "rejected"}:
@@ -727,6 +734,7 @@ async def publish_post_now(
     )
     media_items = media_result.all()
     if account.platform == "instagram":
+        validate_instagram_caption(variant.caption or post.caption)
         if len(media_items) != 1:
             raise HTTPException(status_code=422, detail="Instagram publishing requires exactly one image or video.")
         _, asset = media_items[0]
