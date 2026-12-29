@@ -757,8 +757,11 @@ async def publish_post_now(
             raise HTTPException(status_code=413, detail="LinkedIn images must be 20 MiB or smaller.")
         if asset is not None and asset.content_type == "video/mp4" and not 75 * 1024 <= asset.size_bytes <= 500 * 1024 * 1024:
             raise HTTPException(status_code=413, detail="LinkedIn MP4 videos must be between 75 KiB and 500 MiB.")
-        if account.token_type != "MEMBER" or "w_member_social" not in (account.scopes or []):
-            raise HTTPException(status_code=409, detail="Reconnect LinkedIn and grant the Share on LinkedIn permission before publishing.")
+        if account.token_type not in {"MEMBER", "ORGANIZATION"}:
+            raise HTTPException(status_code=409, detail="Reconnect LinkedIn to restore the publishing account.")
+        required_linkedin_scope = "w_organization_social" if account.token_type == "ORGANIZATION" else "w_member_social"
+        if required_linkedin_scope not in (account.scopes or []):
+            raise HTTPException(status_code=409, detail="Reconnect LinkedIn and grant the required publishing permission.")
         if not (variant.caption or post.caption).strip():
             raise HTTPException(status_code=422, detail="A LinkedIn post needs text.")
         if len(variant.caption or post.caption) > 3000:
@@ -835,7 +838,8 @@ async def publish_post_now(
                     provider_post_id = await publish_linkedin_member_text_post(
                         client,
                         access_token=access_token,
-                        member_id=account.provider_account_id,
+                        member_id=account.provider_account_id.rsplit(":", 1)[-1],
+                        organization=account.token_type == "ORGANIZATION",
                         commentary=commentary,
                         api_version=settings.linkedin_api_version,
                     )
@@ -844,14 +848,16 @@ async def publish_post_now(
                     video_urn = await upload_linkedin_member_video(
                         client,
                         access_token=access_token,
-                        member_id=account.provider_account_id,
+                        member_id=account.provider_account_id.rsplit(":", 1)[-1],
+                        organization=account.token_type == "ORGANIZATION",
                         video_bytes=video_bytes,
                         api_version=settings.linkedin_api_version,
                     )
                     provider_post_id = await publish_linkedin_member_video_post(
                         client,
                         access_token=access_token,
-                        member_id=account.provider_account_id,
+                        member_id=account.provider_account_id.rsplit(":", 1)[-1],
+                        organization=account.token_type == "ORGANIZATION",
                         commentary=commentary,
                         video_urn=video_urn,
                         api_version=settings.linkedin_api_version,
@@ -861,7 +867,8 @@ async def publish_post_now(
                     image_urn = await upload_linkedin_member_image(
                         client,
                         access_token=access_token,
-                        member_id=account.provider_account_id,
+                        member_id=account.provider_account_id.rsplit(":", 1)[-1],
+                        organization=account.token_type == "ORGANIZATION",
                         image_bytes=image_bytes,
                         content_type=asset.content_type,
                         api_version=settings.linkedin_api_version,
@@ -869,7 +876,8 @@ async def publish_post_now(
                     provider_post_id = await publish_linkedin_member_image_post(
                         client,
                         access_token=access_token,
-                        member_id=account.provider_account_id,
+                        member_id=account.provider_account_id.rsplit(":", 1)[-1],
+                        organization=account.token_type == "ORGANIZATION",
                         commentary=commentary,
                         image_urn=image_urn,
                         image_title=asset.original_filename,
