@@ -1053,8 +1053,11 @@ async def schedule_post(
             raise HTTPException(status_code=413, detail="LinkedIn images must be 20 MiB or smaller.")
         if media_items and media_items[0][1].content_type == "video/mp4" and not 75 * 1024 <= media_items[0][1].size_bytes <= 500 * 1024 * 1024:
             raise HTTPException(status_code=413, detail="LinkedIn MP4 videos must be between 75 KiB and 500 MiB.")
-        if account.token_type != "MEMBER" or "w_member_social" not in (account.scopes or []):
-            raise HTTPException(status_code=409, detail="Reconnect LinkedIn and grant the Share on LinkedIn permission before scheduling.")
+        if account.token_type not in {"MEMBER", "ORGANIZATION"}:
+            raise HTTPException(status_code=409, detail="Reconnect LinkedIn to restore the publishing account before scheduling.")
+        required_linkedin_scope = "w_organization_social" if account.token_type == "ORGANIZATION" else "w_member_social"
+        if required_linkedin_scope not in (account.scopes or []):
+            raise HTTPException(status_code=409, detail="Reconnect LinkedIn and grant the required publishing permission before scheduling.")
         if not (variant.caption or post.caption).strip() or len(variant.caption or post.caption) > 3000:
             raise HTTPException(status_code=422, detail="LinkedIn scheduled posts need text between 1 and 3,000 characters.")
 
