@@ -726,8 +726,6 @@ async def publish_post_now(
         .order_by(PostMedia.position.asc(), PostMedia.created_at.asc())
     )
     media_items = media_result.all()
-    if account.platform == "x" and media_items:
-        raise HTTPException(status_code=422, detail="X publishing currently supports text-only posts.")
     if account.platform == "instagram":
         if len(media_items) != 1:
             raise HTTPException(status_code=422, detail="Instagram publishing requires exactly one image or video.")
