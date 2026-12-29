@@ -68,7 +68,12 @@ def _parse_token_payload(payload: object) -> tuple[str, int, str | None, set[str
     if refresh_token is not None and not isinstance(refresh_token, str):
         refresh_token = None
     raw_scope = payload.get("scope")
-    scopes = {item for item in raw_scope if isinstance(item, str)} if isinstance(raw_scope, list) else set()
+    if isinstance(raw_scope, list):
+        scopes = {item for item in raw_scope if isinstance(item, str)}
+    elif isinstance(raw_scope, str):
+        scopes = {item for item in raw_scope.split() if item}
+    else:
+        scopes = set()
     return access_token, expires_in, refresh_token, scopes
 
 
