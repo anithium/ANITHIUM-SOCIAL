@@ -77,9 +77,9 @@ PLATFORMS: tuple[PlatformDefinition, ...] = (
         account_targets=("user",),
         publishing_formats=("text", "image", "gif", "video"),
         supports_scheduling=True,
-        supports_analytics=False,
+        supports_analytics=True,
         supports_media=False,
-        notes="X OAuth 2.0 PKCE plus text, image, GIF and MP4 publishing are implemented behind X_PUBLISHING_ENABLED=false by default. URL posts are separately blocked by default because they have a higher per-post price. X API credits and budget must be configured before activation.",
+        notes="X OAuth 2.0 PKCE plus text, image, GIF and MP4 publishing are implemented behind X_PUBLISHING_ENABLED=false by default. On-demand analytics are available for this workspace's published posts using tweet.read and user-context metrics; no background polling is enabled because API reads may be billable. URL posts are separately blocked by default because they have a higher per-post price. X API credits and budget must be configured before publishing activation.",
     ),
 )
 
