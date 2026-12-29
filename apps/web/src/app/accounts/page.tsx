@@ -73,7 +73,7 @@ export default function AccountsPage() {
     return () => { active = false; };
   }, [workspaceId]);
 
-  async function connectPlatform(platform: "instagram" | "facebook" | "linkedin") {
+  async function connectPlatform(platform: "instagram" | "facebook" | "linkedin" | "x") {
     if (!workspaceId) return;
     setConnecting(true);
     setError("");
@@ -99,6 +99,10 @@ export default function AccountsPage() {
 
   async function connectLinkedIn() {
     return connectPlatform("linkedin");
+  }
+
+  async function connectX() {
+    return connectPlatform("x");
   }
 
   async function disconnectAccount(account: ConnectedAccount) {
@@ -178,6 +182,10 @@ export default function AccountsPage() {
                   <button type="button" onClick={connectLinkedIn} disabled={!workspaceId || connecting} className="mt-4 rounded-xl bg-[#0A66C2] px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50">
                     {connecting ? "Redirecting…" : "Connect LinkedIn"}
                   </button>
+                ) : platform.key === "x" && platform.status === "setup" ? (
+                  <button type="button" onClick={connectX} disabled={!workspaceId || connecting} className="mt-4 rounded-xl bg-black px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50">
+                    {connecting ? "Redirecting…" : "Connect X"}
+                  </button>
                 ) : (
                   <button type="button" disabled className="mt-4 cursor-not-allowed rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-sm font-semibold text-slate-400">
                     Coming soon
@@ -228,7 +236,7 @@ export default function AccountsPage() {
                     {account.status !== "active" && (
                       <button
                         type="button"
-                        onClick={() => account.platform === "facebook" ? connectFacebook() : account.platform === "linkedin" ? connectLinkedIn() : connectInstagram()}
+                        onClick={() => account.platform === "facebook" ? connectFacebook() : account.platform === "linkedin" ? connectLinkedIn() : account.platform === "x" ? connectX() : connectInstagram()}
                         disabled={connecting}
                         className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
                       >
